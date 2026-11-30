@@ -187,7 +187,7 @@ data:
   {{- end }}
   {{- end }}
   {{- with .Values.memory }}
-  {{- if and (hasKey . "execMemPoolSize") (not (kindIs "invalid" .execMemPoolSize)) }}
+  {{- if ne .execMemPoolSize nil }}
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_EXEC_MEM_POOL_BYTES") }}
   INFLUXDB3_EXEC_MEM_POOL_SIZE: {{ include "influxdb3-core.quote" .execMemPoolSize }}
   {{- end }}
@@ -195,7 +195,7 @@ data:
   {{- else if .execMemPoolBytes }}
   INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.quote" .execMemPoolBytes }}
   {{- end }}
-  {{- if and (hasKey . "forceSnapshotMemSize") (not (kindIs "invalid" .forceSnapshotMemSize)) }}
+  {{- if ne .forceSnapshotMemSize nil }}
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD") }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_SIZE: {{ include "influxdb3-core.quote" .forceSnapshotMemSize }}
   {{- end }}
@@ -205,7 +205,7 @@ data:
   {{- end }}
   {{- end }}
   {{- with .Values.caching }}
-  {{- if and (hasKey . "fileCacheSize") (not (kindIs "invalid" .fileCacheSize)) }}
+  {{- if ne .fileCacheSize nil }}
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_PARQUET_MEM_CACHE_SIZE") }}
   INFLUXDB3_FILE_CACHE_SIZE: {{ include "influxdb3-core.quote" .fileCacheSize }}
   {{- end }}

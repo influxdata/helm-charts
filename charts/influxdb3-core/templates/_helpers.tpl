@@ -291,12 +291,7 @@ Probe configuration
 {{- define "influxdb3-core.validateMemorySize" -}}
 {{- $key := .key -}}
 {{- $raw := .value | toString | trim | lower -}}
-{{/* Quote the value as the user wrote it. toString on a values-file number goes through %v,
-     which switches to exponent form above six digits, so integral floats are printed whole. */}}
-{{- $shown := .value | toString -}}
-{{- if and (kindIs "float64" .value) (eq (floor .value) .value) -}}
-{{- $shown = printf "%.0f" .value -}}
-{{- end -}}
+{{- $shown := include "influxdb3-core.plainInteger" .value -}}
 {{- $allowPercent := true -}}
 {{- if hasKey . "allowPercent" -}}
 {{- if not (kindIs "bool" .allowPercent) -}}
@@ -349,11 +344,7 @@ Probe configuration
 {{- if hasKey $shutdown "terminationGracePeriodSeconds" -}}
 {{- $v := get $shutdown "terminationGracePeriodSeconds" -}}
 {{- if not (kindIs "invalid" $v) -}}
-{{/* A values-file number is a float64, and toString prints 1000000 as 1e+06. */}}
-{{- if and (kindIs "float64" $v) (eq (floor $v) $v) -}}
-{{- $v = printf "%.0f" $v -}}
-{{- end -}}
-{{- regexReplaceAll "^0+([0-9])" ($v | toString | trim) "${1}" -}}
+{{- regexReplaceAll "^0+([0-9])" (include "influxdb3-core.plainInteger" $v | trim) "${1}" -}}
 {{- end -}}
 {{- end -}}
 {{- end }}
@@ -379,12 +370,10 @@ Probe configuration
 {{- range $part := regexFindAll (printf "%s *(%s)" $number $unit) $raw -1 -}}
 {{- $n := regexFind (printf "^%s" $number) $part | float64 -}}
 {{- $u := regexReplaceAll (printf "^%s *" $number) $part "" -}}
-{{- $ms := 0.0 -}}
-{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $ms = mulf $n 0.000001 -}}
-{{- else if has $u (list "usec" "us" "µs") -}}{{- $ms = mulf $n 0.001 -}}
-{{- else -}}
 {{- $mult := 31557600000 -}}
-{{- if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
+{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $mult = 0.000001 -}}
+{{- else if has $u (list "usec" "us" "µs") -}}{{- $mult = 0.001 -}}
+{{- else if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
 {{- else if has $u (list "seconds" "second" "secs" "sec" "s") -}}{{- $mult = 1000 -}}
 {{- else if has $u (list "minutes" "minute" "mins" "min" "m") -}}{{- $mult = 60000 -}}
 {{- else if has $u (list "hours" "hour" "hrs" "hr" "h") -}}{{- $mult = 3600000 -}}
@@ -392,9 +381,7 @@ Probe configuration
 {{- else if has $u (list "weeks" "week" "wks" "wk" "w") -}}{{- $mult = 604800000 -}}
 {{- else if has $u (list "months" "month" "M") -}}{{- $mult = 2630016000 -}}
 {{- end -}}
-{{- $ms = mulf $n $mult -}}
-{{- end -}}
-{{- $drainMs = addf $drainMs $ms -}}
+{{- $drainMs = addf $drainMs (mulf $n $mult) -}}
 {{- end -}}
 {{/* A zero timeout skips the drain, so there is nothing to outlast. */}}
 {{- if and $hasGrace (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
