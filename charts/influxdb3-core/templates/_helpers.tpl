@@ -109,20 +109,32 @@ Validate chart configuration
 {{- end }}
 {{- end }}
 {{- $checkAuth := not .Values.security.auth.disabled -}}
+{{- $authFlagChecks := dict -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
+{{- $exemptionsKnown := true -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
-{{- /* Literal false leaves already-enabled auth enabled. Defer other overrides. */ -}}
-{{- $checkAuth = and $checkAuth (not .valueFrom) (eq (get . "value" | toString) "false") -}}
+{{- $literalFalse := and (not .valueFrom) (eq (get . "value" | toString) "false") -}}
+{{- $_ := set $authFlagChecks .name $literalFalse -}}
+{{- /* For unknown tags, keep the check only if auth is already enabled and every override is false. */ -}}
+{{- $checkAuth = and $checkAuth $literalFalse -}}
 {{- else if eq .name "INFLUXDB3_DISABLE_AUTHZ" -}}
 {{- $value := get . "value" | toString -}}
-{{- $checkAuth = and $checkAuth (not .valueFrom) (not (contains "$(" $value)) -}}
+{{- $exemptionsKnown = and $exemptionsKnown (not .valueFrom) (not (contains "$(" $value)) -}}
 {{- $exemptions = list -}}
 {{- range splitList "," $value -}}
 {{- $exemptions = append $exemptions (trim .) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- $version := include "influxdb3-core.targetProductVersion" . -}}
+{{- if $version -}}
+{{- $checkAuth = dig "INFLUXDB3_START_WITHOUT_AUTH" (not .Values.security.auth.disabled) $authFlagChecks -}}
+{{- if semverCompare ">=3.11.0" $version -}}
+{{- $checkAuth = dig "INFLUXDB3_WITHOUT_AUTH" $checkAuth $authFlagChecks -}}
+{{- end -}}
+{{- end -}}
+{{- $checkAuth = and $checkAuth $exemptionsKnown -}}
 {{- if and $checkAuth .Values.probes.enabled (not (has "health" $exemptions)) }}
 {{- fail "probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}

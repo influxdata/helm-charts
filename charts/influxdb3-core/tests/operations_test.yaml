@@ -18,8 +18,9 @@ tests:
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: "health, metrics"}
     asserts:
       - notFailedTemplate: {}
-  - it: rejects probes when extraEnv removes the health exemption and auth stays enabled
+  - it: rejects probes when the canonical auth flag enables auth and extraEnv removes the health exemption
     set:
+      security.auth.disabled: true
       extraEnv:
         - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: metrics}
@@ -77,6 +78,34 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects ServiceMonitor when the canonical flag enables auth despite a legacy true
+    set:
+      security.auth.disableAuthz: [health]
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: uses the legacy auth flag on 3.10.5
+    set:
+      image.tag: 3.10.5-core
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for conflicting auth flags on a custom image tag
+    set:
+      image.tag: 3.12.3-custom-build
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - notFailedTemplate: {}
   - it: omits token mounts by default
     template: templates/statefulset.yaml
     asserts:
