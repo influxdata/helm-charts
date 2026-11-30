@@ -18,9 +18,10 @@ tests:
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: "health, metrics"}
     asserts:
       - notFailedTemplate: {}
-  - it: rejects probes when extraEnv removes the health exemption
+  - it: rejects probes when extraEnv removes the health exemption and auth stays enabled
     set:
       extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: metrics}
     asserts:
       - failedTemplate:
@@ -71,6 +72,7 @@ tests:
       security.auth.disableAuthz: [health, metrics]
       serviceMonitor.enabled: true
       extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "false"}
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: health}
     asserts:
       - failedTemplate:

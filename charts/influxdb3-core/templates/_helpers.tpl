@@ -112,8 +112,8 @@ Validate chart configuration
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
-{{- /* Core resolves auth aliases and Kubernetes supplies runtime values. */ -}}
-{{- $checkAuth = false -}}
+{{- /* Literal false leaves already-enabled auth enabled. Defer other overrides. */ -}}
+{{- $checkAuth = and $checkAuth (not .valueFrom) (eq (get . "value" | toString) "false") -}}
 {{- else if eq .name "INFLUXDB3_DISABLE_AUTHZ" -}}
 {{- $value := get . "value" | toString -}}
 {{- $checkAuth = and $checkAuth (not .valueFrom) (not (contains "$(" $value)) -}}
