@@ -434,7 +434,7 @@ Probe configuration
 
 {{- define "influxdb3-core.targetProductVersion" -}}
 {{- $tag := include "influxdb3-core.imageTag" . -}}
-{{- regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag | trimPrefix "v" -}}
+{{- regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+-core$" $tag | trimPrefix "v" | trimSuffix "-core" -}}
 {{- end }}
 
 {{/*

@@ -67,18 +67,18 @@ tests:
     asserts:
       - notExists:
           path: metadata.annotations["influxdata.com/upgrade-boundary-applied"]
-  - it: does not invent upgrade history for custom tags
+  - it: does not invent upgrade history for version-prefixed custom tags
     template: templates/configmap.yaml
     set:
-      image.tag: custom-build
+      image.tag: 3.12.3-custom-build
     chart:
       appVersion: 3.12.3
     asserts:
       - notExists:
           path: metadata.annotations["influxdata.com/upgrade-boundary-applied"]
-  - it: requires explicit acknowledgement for an unknown upgrade target
+  - it: requires explicit acknowledgement for a version-prefixed custom upgrade target
     set:
-      image.tag: custom-build
+      image.tag: 3.10.5-custom-build
     release:
       upgrade: true
     chart:

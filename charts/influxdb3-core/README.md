@@ -286,9 +286,11 @@ helm upgrade core influxdata/influxdb3-core -f my-values.yaml --set-string ackno
 ```
 
 The single Core pod is unavailable while it restarts. The acknowledgement is
-required once per existing release crossing the 3.12 boundary. Fresh installs
-do not require it. The marker records chart configuration history, not backup
-or catalog-migration completion.
+required for upgrades to 3.12 or later, or to an unknown image version (a tag
+outside the `X.Y.Z-core` and `vX.Y.Z-core` formats), until Helm can read a
+recorded boundary of 3.12 or later. Unknown image tags cannot create that
+marker. Fresh installs do not require acknowledgement. The marker records
+chart configuration history, not backup or catalog-migration completion.
 
 ## Extra Objects
 
