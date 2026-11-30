@@ -27,6 +27,19 @@ tests:
           value: bootstrap
       - notExists:
           path: spec.template.spec.volumes[0].secret.defaultMode
+  - it: leaves admin token recovery disabled by default
+    template: templates/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+  - it: renders recovery.httpBind
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
   - it: reuses an existing plugins claim
     template: templates/statefulset.yaml
     set:
