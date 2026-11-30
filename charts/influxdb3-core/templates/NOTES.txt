@@ -33,6 +33,11 @@ Deployment:
   Configure extraVolumes and extraVolumeMounts to provide persistent plugin storage.
 {{- end }}
 
+{{- with include "influxdb3-core.checkShutdownConfig" . }}
+
+  WARNING: {{ . }}
+{{- end }}
+
 Access:
 {{- if .Values.ingress.enabled }}
   HTTP URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}:{{ .Values.ingress.port }}

@@ -179,7 +179,7 @@ Validate chart configuration
 {{- fail "processingEngine.pluginDir is required when processingEngine.persistence.enabled=true." }}
 {{- end }}
 {{- include "influxdb3-core.validateUpgradeBoundaryAcknowledgement" . }}
-{{- include "influxdb3-core.validateShutdownConfig" . }}
+{{- $_ := include "influxdb3-core.checkShutdownConfig" . }}
 {{- include "influxdb3-core.validateMemorySizes" . }}
 {{- end }}
 
@@ -358,33 +358,30 @@ Probe configuration
 {{- end -}}
 {{- end }}
 
-{{- define "influxdb3-core.validateShutdownConfig" -}}
+{{- define "influxdb3-core.checkShutdownConfig" -}}
 {{- $shutdown := .Values.shutdown | default dict -}}
-{{- if and (hasKey $shutdown "terminationGracePeriodSeconds") (not (kindIs "invalid" (get $shutdown "terminationGracePeriodSeconds"))) -}}
+{{- $hasGrace := and (hasKey $shutdown "terminationGracePeriodSeconds") (not (kindIs "invalid" (get $shutdown "terminationGracePeriodSeconds"))) -}}
 {{- $grace := include "influxdb3-core.terminationGracePeriodValue" . -}}
 {{/* kubelet holds the grace period as nanoseconds in an int64, which ends near 9.2e9 seconds. */}}
-{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace) -}}
+{{- if and $hasGrace (not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace)) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds must be a whole number of seconds from 0 to 999999999, got %q." $grace) -}}
 {{- end -}}
 {{- $graceMs := mul ($grace | atoi) 1000 -}}
 {{- if and (hasKey $shutdown "timeout") (not (kindIs "invalid" (get $shutdown "timeout"))) -}}
 {{- $raw := get $shutdown "timeout" | toString | trim -}}
-{{/* humantime 2.3.0's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
+{{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
+{{- $number := "[0-9]{1,18}(\\.[0-9]{1,19})?" -}}
 {{- if eq $raw "0" -}}
 {{/* humantime's bare zero: no drain */}}
-{{- else if regexMatch (printf "^([0-9]{1,18} *(%s) *)+$" $unit) $raw -}}
-{{/* Every grace period the check allows is under 1e12 ms, so a part at or above that is
-     simply longer than it; capping there keeps the int64 arithmetic from overflowing. */}}
-{{- $cap := 1000000000000 -}}
-{{- $drainMs := 0 -}}
-{{- range $part := regexFindAll (printf "[0-9]{1,18} *(%s)" $unit) $raw -1 -}}
-{{/* atoi, not int64: int64 reads a leading zero as octal */}}
-{{- $n := regexFind "^[0-9]+" $part | atoi -}}
-{{- $u := regexReplaceAll "^[0-9]+ *" $part "" -}}
-{{- $ms := 0 -}}
-{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $ms = div (add $n 999999) 1000000 -}}
-{{- else if has $u (list "usec" "us" "µs") -}}{{- $ms = div (add $n 999) 1000 -}}
+{{- else if regexMatch (printf "^(%s *(%s) *)+$" $number $unit) $raw -}}
+{{- $drainMs := 0.0 -}}
+{{- range $part := regexFindAll (printf "%s *(%s)" $number $unit) $raw -1 -}}
+{{- $n := regexFind (printf "^%s" $number) $part | float64 -}}
+{{- $u := regexReplaceAll (printf "^%s *" $number) $part "" -}}
+{{- $ms := 0.0 -}}
+{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $ms = mulf $n 0.000001 -}}
+{{- else if has $u (list "usec" "us" "µs") -}}{{- $ms = mulf $n 0.001 -}}
 {{- else -}}
 {{- $mult := 31557600000 -}}
 {{- if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
@@ -395,20 +392,21 @@ Probe configuration
 {{- else if has $u (list "weeks" "week" "wks" "wk" "w") -}}{{- $mult = 604800000 -}}
 {{- else if has $u (list "months" "month" "M") -}}{{- $mult = 2630016000 -}}
 {{- end -}}
-{{- $ms = ternary $cap (mul $n $mult) (ge $n (div $cap $mult)) -}}
+{{- $ms = mulf $n $mult -}}
 {{- end -}}
-{{- $drainMs = min (add $drainMs $ms) $cap -}}
+{{- $drainMs = addf $drainMs $ms -}}
 {{- end -}}
 {{/* A zero timeout skips the drain, so there is nothing to outlast. */}}
-{{- if and (gt $drainMs 0) (le $graceMs $drainMs) -}}
+{{- if and $hasGrace (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than shutdown.timeout (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $raw) -}}
+{{- else if and (not $hasGrace) (ge $drainMs 30000.0) -}}
+shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period. Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
 {{- end -}}
-{{- else -}}
-{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it in whole units such as 90s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
+{{- else if $hasGrace -}}
+{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
-{{- else if lt $graceMs 30000 -}}
+{{- else if and $hasGrace (lt $graceMs 30000) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is shorter than the server's default drain of 30s, so kubelet sends SIGKILL before the drain can finish. Raise it to at least 30, or set a shorter shutdown.timeout." $grace) -}}
-{{- end -}}
 {{- end -}}
 {{- end }}
 

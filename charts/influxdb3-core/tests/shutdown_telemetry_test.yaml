@@ -52,6 +52,13 @@ tests:
       - equal:
           path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
           value: 60s
+  - it: warns when the timeout equals Kubernetes' default grace period
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: 30s
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period"
   - it: renders the timeout exactly as written, case included
     template: templates/configmap.yaml
     set:
@@ -138,13 +145,15 @@ tests:
       shutdown.terminationGracePeriodSeconds: 0
     asserts:
       - failedTemplate: {}
-  - it: rejects a fractional timeout when a grace period is set
+  - it: accepts a fractional timeout with a longer grace period
+    template: templates/statefulset.yaml
     set:
-      shutdown.timeout: 1.5h
-      shutdown.terminationGracePeriodSeconds: 10
+      shutdown.timeout: 1.5s
+      shutdown.terminationGracePeriodSeconds: 2
     asserts:
-      - failedTemplate:
-          errorMessage: shutdown.timeout (1.5h) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it in whole units such as 90s or 1h 30m, or remove terminationGracePeriodSeconds.
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 2
   - it: rejects a timeout it cannot read when a grace period is set
     set:
       shutdown.timeout: banana
