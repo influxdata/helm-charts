@@ -191,7 +191,7 @@ data:
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_EXEC_MEM_POOL_BYTES") }}
   INFLUXDB3_EXEC_MEM_POOL_SIZE: {{ include "influxdb3-core.quote" .execMemPoolSize }}
   {{- end }}
-  INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.quote" .execMemPoolSize }}
+  INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.legacyMemorySize" .execMemPoolSize }}
   {{- else if .execMemPoolBytes }}
   INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.quote" .execMemPoolBytes }}
   {{- end }}
@@ -199,7 +199,7 @@ data:
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD") }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_SIZE: {{ include "influxdb3-core.quote" .forceSnapshotMemSize }}
   {{- end }}
-  INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD: {{ include "influxdb3-core.quote" .forceSnapshotMemSize }}
+  INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD: {{ include "influxdb3-core.legacyMemorySize" .forceSnapshotMemSize }}
   {{- else if .forceSnapshotMemThreshold }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD: {{ include "influxdb3-core.quote" .forceSnapshotMemThreshold }}
   {{- end }}
@@ -209,7 +209,7 @@ data:
   {{- if not (hasKey $extraEnvNames "INFLUXDB3_PARQUET_MEM_CACHE_SIZE") }}
   INFLUXDB3_FILE_CACHE_SIZE: {{ include "influxdb3-core.quote" .fileCacheSize }}
   {{- end }}
-  INFLUXDB3_PARQUET_MEM_CACHE_SIZE: {{ include "influxdb3-core.quote" .fileCacheSize }}
+  INFLUXDB3_PARQUET_MEM_CACHE_SIZE: {{ include "influxdb3-core.legacyMemorySize" .fileCacheSize }}
   {{- else if .parquetMemCacheSize }}
   INFLUXDB3_PARQUET_MEM_CACHE_SIZE: {{ include "influxdb3-core.quote" .parquetMemCacheSize }}
   {{- end }}

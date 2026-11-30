@@ -271,6 +271,23 @@ Probe configuration
 {{- end -}}
 {{- end }}
 
+{{- define "influxdb3-core.legacyMemorySize" -}}
+{{- $raw := . | toString | trim | lower -}}
+{{- if hasSuffix "tb" $raw -}}
+{{- $tb := trimSuffix "tb" $raw | trim | trimPrefix "+" -}}
+{{- $tb = regexReplaceAll "^0+([0-9])" $tb "${1}" -}}
+{{- /* 2^24 - 1 TB fits in the server’s 64-bit byte count. */ -}}
+{{- if or (gt (len $tb) 8) (gt (atoi $tb) 16777215) -}}
+{{- fail (printf "Memory size %q exceeds the maximum supported size of 16777215tb." $raw) -}}
+{{- end -}}
+{{- printf "%dgb" (mul (atoi $tb) 1024) | quote -}}
+{{- else if hasSuffix "%" $raw -}}
+{{- printf "%s%%" (trimSuffix "%" $raw | trim) | quote -}}
+{{- else -}}
+{{- $raw | quote -}}
+{{- end -}}
+{{- end }}
+
 {{- define "influxdb3-core.validateMemorySize" -}}
 {{- $key := .key -}}
 {{- $raw := .value | toString | trim | lower -}}

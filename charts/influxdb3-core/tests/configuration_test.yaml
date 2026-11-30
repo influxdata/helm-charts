@@ -256,11 +256,11 @@ tests:
   - it: keeps percentage compatibility for memory.execMemPoolSize
     template: templates/configmap.yaml
     set:
-      memory.execMemPoolSize: 20%
+      memory.execMemPoolSize: "20 %"
     asserts:
       - equal:
           path: data.INFLUXDB3_EXEC_MEM_POOL_SIZE
-          value: 20%
+          value: "20 %"
       - equal:
           path: data.INFLUXDB3_EXEC_MEM_POOL_BYTES
           value: 20%
@@ -289,32 +289,32 @@ tests:
   - it: prefers new memory and cache keys while keeping old binaries configured
     template: templates/configmap.yaml
     set:
-      memory.execMemPoolSize: 10%
+      memory.execMemPoolSize: "1tb"
       memory.execMemPoolBytes: 128
-      memory.forceSnapshotMemSize: 256mb
+      memory.forceSnapshotMemSize: "2TB"
       memory.forceSnapshotMemThreshold: 128
-      caching.fileCacheSize: 25%
+      caching.fileCacheSize: "+003 tb"
       caching.parquetMemCacheSize: 128
       caching.parquetMemCacheQueryPathDuration: 5h
     asserts:
       - equal:
           path: data.INFLUXDB3_EXEC_MEM_POOL_SIZE
-          value: 10%
+          value: "1tb"
       - equal:
           path: data.INFLUXDB3_EXEC_MEM_POOL_BYTES
-          value: 10%
+          value: 1024gb
       - equal:
           path: data.INFLUXDB3_FORCE_SNAPSHOT_MEM_SIZE
-          value: 256mb
+          value: "2TB"
       - equal:
           path: data.INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD
-          value: 256mb
+          value: 2048gb
       - equal:
           path: data.INFLUXDB3_FILE_CACHE_SIZE
-          value: 25%
+          value: "+003 tb"
       - equal:
           path: data.INFLUXDB3_PARQUET_MEM_CACHE_SIZE
-          value: 25%
+          value: 3072gb
       - equal:
           path: data.INFLUXDB3_FILE_CACHE_RECENCY
           value: 5h
