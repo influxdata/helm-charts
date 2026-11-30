@@ -50,9 +50,11 @@ an older pod revision reading the updated ConfigMap.
 ## Review the behavior changes
 
 - The chart now correctly applies
-  `security.auth.adminToken.recovery.httpBind`. A non-empty value enables the
-  unauthenticated admin-token recovery listener at that address; earlier chart
-  versions ignored it. Remove the setting if recovery should remain disabled.
+  `security.auth.adminToken.recovery.httpBind`. Earlier chart versions ignored
+  it. A retained address now enables the unauthenticated recovery listener
+  when a pod restarts. A non-loopback address can make that listener
+  reachable from outside the pod. Remove `httpBind` before upgrading if
+  recovery should remain disabled.
 - In 3.11, several write/compaction metrics lose the `db` label. Review dashboards
   that filter or group by it; a per-database series is not recreated by removing
   a filter from the query.
