@@ -19,7 +19,6 @@ tests:
     asserts:
       - notFailedTemplate: {}
   - it: rejects probes when extraEnv removes the health exemption
-    template: templates/configmap.yaml
     set:
       extraEnv:
         - {name: INFLUXDB3_DISABLE_AUTHZ, value: metrics}
@@ -68,7 +67,6 @@ tests:
     asserts:
       - notFailedTemplate: {}
   - it: rejects ServiceMonitor when extraEnv removes the metrics exemption
-    template: templates/configmap.yaml
     set:
       security.auth.disableAuthz: [health, metrics]
       serviceMonitor.enabled: true
