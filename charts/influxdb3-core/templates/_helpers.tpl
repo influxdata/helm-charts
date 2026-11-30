@@ -358,8 +358,17 @@ Probe configuration
 {{- fail (printf "shutdown.terminationGracePeriodSeconds must be a whole number of seconds from 0 to 999999999, got %q." $grace) -}}
 {{- end -}}
 {{- $graceMs := mul ($grace | atoi) 1000 -}}
-{{- if and (hasKey $shutdown "timeout") (not (kindIs "invalid" (get $shutdown "timeout"))) -}}
-{{- $raw := get $shutdown "timeout" | toString | trim -}}
+{{- $timeout := index $shutdown "timeout" -}}
+{{- $timeoutKey := "shutdown.timeout" -}}
+{{- $version := include "influxdb3-core.targetProductVersion" . -}}
+{{- range .Values.extraEnv -}}
+{{- if and (eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT") (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- $timeoutKey = .name -}}
+{{- $timeout = ternary (get . "value" | toString) "" (and (ne $version "") (not .valueFrom)) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "invalid" $timeout) -}}
+{{- $raw := $timeout | toString | trim -}}
 {{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
 {{- $number := "[0-9]{1,18}(\\.[0-9]{1,19})?" -}}
@@ -385,11 +394,11 @@ Probe configuration
 {{- end -}}
 {{/* A zero timeout skips the drain, so there is nothing to outlast. */}}
 {{- if and $hasGrace (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
-{{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than shutdown.timeout (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $raw) -}}
+{{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than %s (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $timeoutKey $raw) -}}
 {{- else if and (not $hasGrace) (ge $drainMs 30000.0) -}}
-shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period. Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+{{ $timeoutKey }} reaches or exceeds Kubernetes' default 30s pod grace period. Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
 {{- end -}}
-{{- else if $hasGrace -}}
+{{- else if and $hasGrace (eq $timeoutKey "shutdown.timeout") -}}
 {{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
 {{- else if and $hasGrace (lt $graceMs 30000) -}}

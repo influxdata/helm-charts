@@ -59,6 +59,15 @@ tests:
     asserts:
       - matchRegexRaw:
           pattern: "WARNING: shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period"
+  - it: warns when extraEnv extends the timeout beyond Kubernetes' default grace period
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: 1s
+      extraEnv:
+        - {name: INFLUXDB3_SHUTDOWN_TIMEOUT, value: 60s}
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: INFLUXDB3_SHUTDOWN_TIMEOUT reaches or exceeds Kubernetes' default 30s pod grace period"
   - it: renders the timeout exactly as written, case included
     template: templates/configmap.yaml
     set:
@@ -110,6 +119,41 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 90
+  - it: accepts a grace period longer than a short timeout from extraEnv
+    template: templates/statefulset.yaml
+    set:
+      shutdown.terminationGracePeriodSeconds: 10
+      extraEnv:
+        - {name: INFLUXDB3_SHUTDOWN_TIMEOUT, value: 1s}
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 10
+  - it: rejects a grace period shorter than the timeout from extraEnv
+    set:
+      shutdown.terminationGracePeriodSeconds: 31
+      extraEnv:
+        - {name: INFLUXDB3_SHUTDOWN_TIMEOUT, value: 60s}
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            shutdown.terminationGracePeriodSeconds (31) is not longer than INFLUXDB3_SHUTDOWN_TIMEOUT (60s), so kubelet sends SIGKILL before the drain finishes.
+            The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout.
+  - it: defers comparison when the timeout comes from valueFrom
+    template: templates/statefulset.yaml
+    set:
+      shutdown.timeout: 60s
+      shutdown.terminationGracePeriodSeconds: 31
+      extraEnv:
+        - name: INFLUXDB3_SHUTDOWN_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: shutdown-settings
+              key: timeout
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 31
   - it: compares a grace period set alone with the server's 30s default
     set:
       shutdown.terminationGracePeriodSeconds: 10
