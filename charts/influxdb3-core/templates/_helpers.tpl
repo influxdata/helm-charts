@@ -108,11 +108,26 @@ Validate chart configuration
 {{- fail (printf "Invalid security.auth.disableAuthz endpoint: %s. Must be one of: health, ping, metrics, ready, pprof." .) }}
 {{- end }}
 {{- end }}
-{{- if and .Values.probes.enabled (not .Values.security.auth.disabled) (not (has "health" .Values.security.auth.disableAuthz)) }}
-{{- fail "probes.enabled=true with authentication requires health in security.auth.disableAuthz." }}
+{{- $checkAuth := not .Values.security.auth.disabled -}}
+{{- $exemptions := .Values.security.auth.disableAuthz -}}
+{{- range .Values.extraEnv -}}
+{{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
+{{- /* Core resolves auth aliases and Kubernetes supplies runtime values. */ -}}
+{{- $checkAuth = false -}}
+{{- else if eq .name "INFLUXDB3_DISABLE_AUTHZ" -}}
+{{- $value := get . "value" | toString -}}
+{{- $checkAuth = and $checkAuth (not .valueFrom) (not (contains "$(" $value)) -}}
+{{- $exemptions = list -}}
+{{- range splitList "," $value -}}
+{{- $exemptions = append $exemptions (trim .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and $checkAuth .Values.probes.enabled (not (has "health" $exemptions)) }}
+{{- fail "probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
-{{- if and .Values.serviceMonitor.enabled (not .Values.security.auth.disabled) (not (has "metrics" .Values.security.auth.disableAuthz)) }}
-{{- fail "serviceMonitor.enabled=true with authentication requires metrics in security.auth.disableAuthz." }}
+{{- if and $checkAuth .Values.serviceMonitor.enabled (not (has "metrics" $exemptions)) }}
+{{- fail "serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
 {{- $tlsCa := .Values.objectStorage.tlsCa | default dict -}}
 {{- if and (get $tlsCa "certPath") (get $tlsCa "existingSecret") }}

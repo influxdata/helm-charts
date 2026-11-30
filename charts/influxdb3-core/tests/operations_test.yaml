@@ -9,6 +9,74 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].startupProbe.failureThreshold
           value: 184
+  - it: accepts auth exemptions for probes and ServiceMonitor from extraEnv
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "health, metrics"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: rejects probes when extraEnv removes the health exemption
+    template: templates/configmap.yaml
+    set:
+      extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: metrics}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: defers checks for auth exemptions supplied through valueFrom
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - name: INFLUXDB3_DISABLE_AUTHZ
+          valueFrom:
+            secretKeyRef:
+              name: auth-settings
+              key: exemptions
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for an explicit canonical auth flag
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: true}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for an explicit legacy auth flag
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: true}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for auth exemptions supplied through env expansion
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: AUTHZ_EXEMPTIONS, value: "health,metrics"}
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "$(AUTHZ_EXEMPTIONS)"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: rejects ServiceMonitor when extraEnv removes the metrics exemption
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: [health, metrics]
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: health}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
   - it: omits token mounts by default
     template: templates/statefulset.yaml
     asserts:
