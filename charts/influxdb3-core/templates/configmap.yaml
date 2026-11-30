@@ -8,6 +8,13 @@
 {{- $recorded = $boundary }}
 {{- end }}
 {{- end }}
+{{- /* Keep legacy env defaults while a pod in a supported rollout can still
+     require the old names. Keep the extraEnv guards until legacy overrides
+     can be migrated safely, since generated canonical values take precedence. */}}
+{{- $extraEnvNames := dict }}
+{{- range .Values.extraEnv }}
+{{- $_ := set $extraEnvNames .name true }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -22,7 +29,9 @@ metadata:
 data:
   INFLUXDB3_OBJECT_STORE: {{ include "influxdb3-core.quote" .Values.objectStorage.type }}
   {{- if eq .Values.objectStorage.type "file" }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_DB_DIR") }}
   INFLUXDB3_DATA_DIR: {{ include "influxdb3-core.quote" .Values.objectStorage.file.dataDir }}
+  {{- end }}
   INFLUXDB3_DB_DIR: {{ include "influxdb3-core.quote" .Values.objectStorage.file.dataDir }}
   {{- else if has .Values.objectStorage.type (list "s3" "google" "azure") }}
   INFLUXDB3_BUCKET: {{ include "influxdb3-core.quote" .Values.objectStorage.bucket }}
@@ -41,7 +50,9 @@ data:
   INFLUXDB3_TLS_MINIMUM_VERSION: {{ include "influxdb3-core.quote" .Values.security.tls.minVersion }}
   {{- end }}
   {{- if .Values.security.auth.disabled }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_START_WITHOUT_AUTH") }}
   INFLUXDB3_WITHOUT_AUTH: "true"
+  {{- end }}
   INFLUXDB3_START_WITHOUT_AUTH: "true"
   {{- end }}
   {{- if .Values.security.auth.disableAuthz }}
@@ -112,15 +123,21 @@ data:
   INFLUXDB3_WAL_FLUSH_INTERVAL: {{ include "influxdb3-core.quote" .flushInterval }}
   {{- end }}
   {{- if ne .snapshotSize nil }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_WAL_SNAPSHOT_SIZE") }}
   INFLUXDB3_WAL_FILES_PER_SNAPSHOT: {{ include "influxdb3-core.quote" .snapshotSize }}
+  {{- end }}
   INFLUXDB3_WAL_SNAPSHOT_SIZE: {{ include "influxdb3-core.quote" .snapshotSize }}
   {{- end }}
   {{- if ne .maxWriteBufferSize nil }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_WAL_MAX_WRITE_BUFFER_SIZE") }}
   INFLUXDB3_WAL_MAX_BUFFERED_WRITES: {{ include "influxdb3-core.quote" .maxWriteBufferSize }}
+  {{- end }}
   INFLUXDB3_WAL_MAX_WRITE_BUFFER_SIZE: {{ include "influxdb3-core.quote" .maxWriteBufferSize }}
   {{- end }}
   {{- if ne .snapshotFilesToKeep nil }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_NUM_WAL_FILES_TO_KEEP") }}
   INFLUXDB3_SNAPSHOTTED_WAL_FILES_TO_KEEP: {{ include "influxdb3-core.quote" .snapshotFilesToKeep }}
+  {{- end }}
   INFLUXDB3_NUM_WAL_FILES_TO_KEEP: {{ include "influxdb3-core.quote" .snapshotFilesToKeep }}
   {{- end }}
   {{- if ne .replayFailOnError nil }}
@@ -141,13 +158,17 @@ data:
   INFLUXDB3_LOG_FORMAT: {{ include "influxdb3-core.quote" .logFormat }}
   {{- end }}
   {{- if ne .queryLogSize nil }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_QUERY_LOG_SIZE") }}
   INFLUXDB3_QUERY_LOG_MAX_ENTRIES: {{ include "influxdb3-core.quote" .queryLogSize }}
+  {{- end }}
   INFLUXDB3_QUERY_LOG_SIZE: {{ include "influxdb3-core.quote" .queryLogSize }}
   {{- end }}
   {{- end }}
   {{- with .Values.telemetry }}
   {{- if ne .disableUpload nil }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_TELEMETRY_DISABLE_UPLOAD") }}
   INFLUXDB3_DISABLE_TELEMETRY_UPLOAD: {{ include "influxdb3-core.quote" .disableUpload }}
+  {{- end }}
   INFLUXDB3_TELEMETRY_DISABLE_UPLOAD: {{ include "influxdb3-core.quote" .disableUpload }}
   {{- end }}
   {{- if .endpoint }}
@@ -167,13 +188,17 @@ data:
   {{- end }}
   {{- with .Values.memory }}
   {{- if and (hasKey . "execMemPoolSize") (not (kindIs "invalid" .execMemPoolSize)) }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_EXEC_MEM_POOL_BYTES") }}
   INFLUXDB3_EXEC_MEM_POOL_SIZE: {{ include "influxdb3-core.quote" .execMemPoolSize }}
+  {{- end }}
   INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.quote" .execMemPoolSize }}
   {{- else if .execMemPoolBytes }}
   INFLUXDB3_EXEC_MEM_POOL_BYTES: {{ include "influxdb3-core.quote" .execMemPoolBytes }}
   {{- end }}
   {{- if and (hasKey . "forceSnapshotMemSize") (not (kindIs "invalid" .forceSnapshotMemSize)) }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD") }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_SIZE: {{ include "influxdb3-core.quote" .forceSnapshotMemSize }}
+  {{- end }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD: {{ include "influxdb3-core.quote" .forceSnapshotMemSize }}
   {{- else if .forceSnapshotMemThreshold }}
   INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD: {{ include "influxdb3-core.quote" .forceSnapshotMemThreshold }}
@@ -181,13 +206,17 @@ data:
   {{- end }}
   {{- with .Values.caching }}
   {{- if and (hasKey . "fileCacheSize") (not (kindIs "invalid" .fileCacheSize)) }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_PARQUET_MEM_CACHE_SIZE") }}
   INFLUXDB3_FILE_CACHE_SIZE: {{ include "influxdb3-core.quote" .fileCacheSize }}
+  {{- end }}
   INFLUXDB3_PARQUET_MEM_CACHE_SIZE: {{ include "influxdb3-core.quote" .fileCacheSize }}
   {{- else if .parquetMemCacheSize }}
   INFLUXDB3_PARQUET_MEM_CACHE_SIZE: {{ include "influxdb3-core.quote" .parquetMemCacheSize }}
   {{- end }}
   {{- if .parquetMemCacheQueryPathDuration }}
+  {{- if not (hasKey $extraEnvNames "INFLUXDB3_PARQUET_MEM_CACHE_QUERY_PATH_DURATION") }}
   INFLUXDB3_FILE_CACHE_RECENCY: {{ include "influxdb3-core.quote" .parquetMemCacheQueryPathDuration }}
+  {{- end }}
   INFLUXDB3_PARQUET_MEM_CACHE_QUERY_PATH_DURATION: {{ include "influxdb3-core.quote" .parquetMemCacheQueryPathDuration }}
   {{- end }}
   {{- if ne .parquetMemCachePrunePercentage nil }}
@@ -197,7 +226,9 @@ data:
   INFLUXDB3_PARQUET_MEM_CACHE_PRUNE_INTERVAL: {{ include "influxdb3-core.quote" .parquetMemCachePruneInterval }}
   {{- end }}
   {{- if ne .disableParquetMemCache nil }}
+  {{- if not (or (hasKey $extraEnvNames "INFLUXDB3_DISABLE_PARQUET_MEM_CACHE") (hasKey $extraEnvNames "INFLUXDB3_DISABLE_DATA_FILE_CACHE")) }}
   INFLUXDB3_DISABLE_FILE_CACHE: {{ include "influxdb3-core.quote" .disableParquetMemCache }}
+  {{- end }}
   INFLUXDB3_DISABLE_PARQUET_MEM_CACHE: {{ include "influxdb3-core.quote" .disableParquetMemCache }}
   {{- end }}
   {{- if .preemptiveCacheAge }}

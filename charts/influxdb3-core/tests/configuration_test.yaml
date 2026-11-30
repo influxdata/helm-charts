@@ -295,6 +295,7 @@ tests:
       memory.forceSnapshotMemThreshold: 128
       caching.fileCacheSize: 25%
       caching.parquetMemCacheSize: 128
+      caching.parquetMemCacheQueryPathDuration: 5h
     asserts:
       - equal:
           path: data.INFLUXDB3_EXEC_MEM_POOL_SIZE
@@ -314,33 +315,123 @@ tests:
       - equal:
           path: data.INFLUXDB3_PARQUET_MEM_CACHE_SIZE
           value: 25%
-  - it: keeps numeric extraEnv values as strings and preserves valueFrom
-    template: templates/statefulset.yaml
+      - equal:
+          path: data.INFLUXDB3_FILE_CACHE_RECENCY
+          value: 5h
+      - equal:
+          path: data.INFLUXDB3_PARQUET_MEM_CACHE_QUERY_PATH_DURATION
+          value: 5h
+  - it: honors the alternate legacy file cache disable override
+    template: templates/configmap.yaml
     set:
+      caching.disableParquetMemCache: false
       extraEnv:
-        - name: COUNT
-          value: 1000000
-        - name: TOGGLE
-          value: false
-        - name: POD_NAMESPACE
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.namespace
+        - name: INFLUXDB3_DISABLE_DATA_FILE_CACHE
+          value: true
     asserts:
+      - notExists:
+          path: data.INFLUXDB3_DISABLE_FILE_CACHE
+      - equal:
+          path: data.INFLUXDB3_DISABLE_PARQUET_MEM_CACHE
+          value: 'false'
+  - it: keeps legacy extraEnv overrides, string conversion, and valueFrom
+    set:
+      objectStorage.type: file
+      security.auth.disabled: true
+      wal.snapshotSize: 10
+      wal.maxWriteBufferSize: 10
+      wal.snapshotFilesToKeep: 10
+      logs.queryLogSize: 10
+      telemetry.disableUpload: true
+      memory.execMemPoolSize: 256mb
+      memory.forceSnapshotMemSize: 256mb
+      caching.fileCacheSize: 256mb
+      caching.parquetMemCacheQueryPathDuration: 5h
+      caching.disableParquetMemCache: false
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: false}
+        - {name: INFLUXDB3_WAL_SNAPSHOT_SIZE, value: 1000000}
+        - {name: INFLUXDB3_WAL_MAX_WRITE_BUFFER_SIZE, value: 20}
+        - {name: INFLUXDB3_NUM_WAL_FILES_TO_KEEP, value: 20}
+        - {name: INFLUXDB3_QUERY_LOG_SIZE, value: 20}
+        - {name: INFLUXDB3_TELEMETRY_DISABLE_UPLOAD, value: false}
+        - {name: INFLUXDB3_EXEC_MEM_POOL_BYTES, value: 128}
+        - {name: INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD, value: 128}
+        - name: INFLUXDB3_PARQUET_MEM_CACHE_SIZE
+          valueFrom:
+            secretKeyRef:
+              name: cache-settings
+              key: size
+        - {name: INFLUXDB3_PARQUET_MEM_CACHE_QUERY_PATH_DURATION, value: 6h}
+        - {name: INFLUXDB3_DISABLE_PARQUET_MEM_CACHE, value: true}
+        - {name: INFLUXDB3_DB_DIR, value: /var/lib/custom}
+    asserts:
+      - notExists: {path: data.INFLUXDB3_DATA_DIR}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_DB_DIR, value: /var/lib/influxdb3}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_WITHOUT_AUTH}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_START_WITHOUT_AUTH, value: 'true'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_WAL_FILES_PER_SNAPSHOT}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_WAL_SNAPSHOT_SIZE, value: '10'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_WAL_MAX_BUFFERED_WRITES}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_WAL_MAX_WRITE_BUFFER_SIZE, value: '10'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_SNAPSHOTTED_WAL_FILES_TO_KEEP}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_NUM_WAL_FILES_TO_KEEP, value: '10'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_QUERY_LOG_MAX_ENTRIES}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_QUERY_LOG_SIZE, value: '10'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_DISABLE_TELEMETRY_UPLOAD}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_TELEMETRY_DISABLE_UPLOAD, value: 'true'}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_EXEC_MEM_POOL_SIZE}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_EXEC_MEM_POOL_BYTES, value: 256mb}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_FORCE_SNAPSHOT_MEM_SIZE}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_FORCE_SNAPSHOT_MEM_THRESHOLD, value: 256mb}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_FILE_CACHE_SIZE}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_PARQUET_MEM_CACHE_SIZE, value: 256mb}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_FILE_CACHE_RECENCY}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_PARQUET_MEM_CACHE_QUERY_PATH_DURATION, value: 5h}
+        template: templates/configmap.yaml
+      - notExists: {path: data.INFLUXDB3_DISABLE_FILE_CACHE}
+        template: templates/configmap.yaml
+      - equal: {path: data.INFLUXDB3_DISABLE_PARQUET_MEM_CACHE, value: 'false'}
+        template: templates/configmap.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_START_WITHOUT_AUTH, value: 'false'}
+        template: templates/statefulset.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_WAL_SNAPSHOT_SIZE, value: '1000000'}
+        template: templates/statefulset.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: COUNT
-            value: '1000000'
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: TOGGLE
-            value: 'false'
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: POD_NAMESPACE
+            name: INFLUXDB3_PARQUET_MEM_CACHE_SIZE
             valueFrom:
-              fieldRef:
-                fieldPath: metadata.namespace
+              secretKeyRef:
+                name: cache-settings
+                key: size
+        template: templates/statefulset.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_DB_DIR, value: /var/lib/custom}
+        template: templates/statefulset.yaml
