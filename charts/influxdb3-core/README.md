@@ -82,20 +82,10 @@ objectStorage:
 ## Authentication
 
 Authentication is enabled by default. To bootstrap an offline admin token,
-generate the token file before installation:
+[generate `admin-token.json`](https://docs.influxdata.com/influxdb3/core/admin/tokens/admin/preconfigured/#generate-an-offline-admin-token-file)
+before installing, then create a Secret:
 
 ```sh
-influxdb3 create token --admin \
-  --name bootstrap-admin \
-  --expiry 365d \
-  --offline \
-  --output-file admin-token.json
-```
-
-Restrict access to the file, then create a Secret:
-
-```sh
-chmod 600 admin-token.json
 kubectl create secret generic influxdb3-admin-token \
   --from-file=admin-token.json=./admin-token.json
 ```
@@ -211,22 +201,10 @@ the release namespace; `storageClass`, `size`, and `accessMode` are then ignored
 The chart does not copy existing plugin data. Changing an existing StatefulSet's
 claim templates may require recreating the StatefulSet while retaining its PVCs.
 
-Install Python package dependencies after the pod is running:
-
-```sh
-kubectl exec -it POD_NAME -- \
-  influxdb3 install package \
-    --plugin-dir /plugins \
-    --token AUTH_TOKEN \
-    pandas
-```
-
-Replace `POD_NAME` with the InfluxDB pod name and `AUTH_TOKEN` with an admin
-token. Omit `--token AUTH_TOKEN` when authentication is disabled.
-
-For programmatic installation or CI/CD workflows, use the
+Once the pod is running, use `kubectl exec -it POD_NAME --` to run the
+[Core package installation command](https://docs.influxdata.com/influxdb3/core/reference/cli/influxdb3/install/package/)
+inside it. For automated installation, use the
 [package installation HTTP API](https://docs.influxdata.com/influxdb3/core/plugins/#manage-plugin-dependencies).
-The chart does not install packages automatically.
 
 ## Configuration
 
@@ -245,12 +223,12 @@ Values under `wal`, `logs`, `telemetry`, `datafusion`, `memory`, `caching`, and
 Use `extraEnv`, `extraVolumes`, and `extraVolumeMounts` for options not exposed
 directly by the chart.
 
-The newer `memory.execMemPoolSize`, `memory.forceSnapshotMemSize`, and
-`caching.fileCacheSize` settings require units such as `1gb` or a whole percentage
-such as `20%`. Kubernetes units such as `Gi` are not server size units. The
-existing aliases `execMemPoolBytes`, `forceSnapshotMemThreshold`, and
-`parquetMemCacheSize` remain supported with their original parsing, where bare
-numbers mean MB. If both Helm keys are set, the newer key takes precedence.
+`memory.execMemPoolSize`, `memory.forceSnapshotMemSize`, and
+`caching.fileCacheSize` use the
+[Core size syntax](https://docs.influxdata.com/influxdb3/core/reference/config-options/#size-option-values).
+The chart preserves the original parsing of `execMemPoolBytes`,
+`forceSnapshotMemThreshold`, and `parquetMemCacheSize`. If both Helm keys are
+set, the newer key takes precedence.
 
 Shared configuration emits compatible old and new environment variable names
 where necessary for 3.10.5 and 3.12.3. Legacy bare sizes stay under the legacy name
@@ -324,9 +302,9 @@ helm upgrade --install core . -f my-values.yaml --set-file 'extraObjects[0]=extr
 - Object-form substitutions can break YAML or silently change values. For
   arbitrary text, use string entries/files and apply `quote` to the complete
   field value.
-- To adopt a resource not managed by Helm, keep its API group/kind/name/namespace
-  and use `--take-ownership` (Helm 3.17+). Cross-release transfers need a separate
-  migration: the original release can still delete resources on upgrade/uninstall.
+- See [Helm's resource adoption guide](https://helm.sh/docs/v3/topics/advanced/#allow-helm-to-take-ownership-of-existing-resources)
+  for `--take-ownership` (Helm 3.17+). Cross-release transfers need a separate
+  migration because the original release can still delete transferred resources on upgrade or uninstall.
 
 ## Uninstallation
 

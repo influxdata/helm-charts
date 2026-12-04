@@ -18,9 +18,7 @@ Store the backup separately from the live catalog. For `file` storage, retaining
 the PVC alone is not a pre-upgrade backup because the new process updates that
 same data.
 
-Core 3.12.0 failed to load some catalogs originally written by Core before 3.10.
-The duplicate automatic field-family issue was fixed in 3.12.1 and is included in
-the 3.12.3 target. Do not edit the catalog manually.
+Do not edit the catalog manually.
 
 ## Review the 3.11 configuration changes
 
@@ -28,16 +26,11 @@ Existing Helm value keys remain supported. The chart preserves compatible
 legacy environment names for a 3.10.5 image carried over through `image.tag` or
 an older pod revision reading the updated ConfigMap.
 
-- Prefer `memory.execMemPoolSize`, `memory.forceSnapshotMemSize`, and
-  `caching.fileCacheSize` for new configuration. Specify a whole percentage
-  (`20%`) or an explicit server unit (`1gb`). `b`, `kb`, `mb`, `gb`, and `tb` are
-  1024-based; Kubernetes quantity suffixes such as `Gi` are invalid here.
-- The legacy Helm keys `execMemPoolBytes`, `forceSnapshotMemThreshold`, and
-  `parquetMemCacheSize` retain their original parser: a bare number means MB.
-  A new key takes precedence if both Helm keys are supplied.
-- `http.maxRequestSize` keeps bare numbers as bytes; a unit such as `10mb` is
-  accepted by 3.12.3. Keep a bare byte count if an older image still needs the
-  same shared configuration.
+- Review the [chart's size key aliases](README.md#configuration) and the
+  [Core size syntax](https://docs.influxdata.com/influxdb3/core/reference/config-options/#size-option-values)
+  before changing size settings.
+- Keep `http.maxRequestSize` as a bare byte count while a 3.10.5 pod still uses
+  the shared ConfigMap.
 - `objectStorage.cacheEndpoint` never configured a functional cache. Since 3.11
   its environment variable is ignored and the old command flag is rejected.
 - `dataLifecycle.hardDeleteDefaultDuration` has never affected server behavior.
@@ -55,17 +48,9 @@ an older pod revision reading the updated ConfigMap.
   outside the pod. Any non-loopback bind requires
   `security.auth.adminToken.recovery.allowNonLoopback: true`. Remove `httpBind`
   to keep recovery disabled, or use a loopback address for local recovery.
-- In 3.11, several write/compaction metrics lose the `db` label. Review dashboards
-  that filter or group by it; a per-database series is not recreated by removing
-  a filter from the query.
-- In 3.12, query concurrency has a finite default: the larger of 50 and four
-  times the node's query parallelism. Queries over the limit wait for a slot.
-- `wal.maxWriteBufferSize` now bounds pending write requests. The default server
-  limit is 100000; a full buffer returns `429 Too Many Requests` until it drains.
-  Review write-client retry behavior and tune the existing setting if needed.
-- HTTP and gRPC request metrics are split by protocol, and request-path labels
-  use route templates. Review dashboards and alerts that aggregate both metric
-  families or filter on literal paths.
+- Review the [Core release notes](https://docs.influxdata.com/influxdb3/core/release-notes/)
+  and the [3.12 upgrade changes](https://docs.influxdata.com/influxdb3/core/admin/upgrade/#other-changes-to-review-before-you-upgrade-to-312)
+  when updating dashboards, alerts, and write-client retry settings.
 
 ## Upgrade the chart
 
