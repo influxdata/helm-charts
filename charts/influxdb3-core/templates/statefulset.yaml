@@ -108,12 +108,18 @@ spec:
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- $entries := deepCopy . }}
+            {{- $names := list }}
             {{- range $entry := $entries }}
+            {{- $names = append $names $entry.name }}
             {{- if hasKey $entry "value" }}
             {{- $_ := set $entry "value" (ternary "" (include "influxdb3-core.plainInteger" $entry.value) (kindIs "invalid" $entry.value)) }}
             {{- end }}
             {{- end }}
             {{- toYaml $entries | nindent 12 }}
+            {{- if and (eq $.Values.objectStorage.type "file") (has "INFLUXDB3_DB_DIR" $names) (not (has "INFLUXDB3_DATA_DIR" $names)) }}
+            - name: INFLUXDB3_DATA_DIR
+              value: "$(INFLUXDB3_DB_DIR)"
+            {{- end }}
             {{- end }}
           ports:
             - name: http

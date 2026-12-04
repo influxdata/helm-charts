@@ -435,3 +435,21 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: INFLUXDB3_DB_DIR, value: /var/lib/custom}
         template: templates/statefulset.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_DATA_DIR, value: '$(INFLUXDB3_DB_DIR)'}
+        template: templates/statefulset.yaml
+  - it: preserves an explicit INFLUXDB3_DATA_DIR when both names are set
+    template: templates/statefulset.yaml
+    set:
+      objectStorage.type: file
+      extraEnv:
+        - {name: INFLUXDB3_DB_DIR, value: /var/lib/influxdb3/legacy}
+        - {name: INFLUXDB3_DATA_DIR, value: /var/lib/influxdb3/canonical}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_DATA_DIR, value: /var/lib/influxdb3/canonical}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INFLUXDB3_DATA_DIR, value: '$(INFLUXDB3_DB_DIR)'}
