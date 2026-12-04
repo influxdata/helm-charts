@@ -314,22 +314,11 @@ Probe configuration
 {{- $key := .key -}}
 {{- $raw := .value | toString | trim | lower -}}
 {{- $shown := include "influxdb3-core.plainInteger" .value -}}
-{{- $allowPercent := true -}}
-{{- if hasKey . "allowPercent" -}}
-{{- if not (kindIs "bool" .allowPercent) -}}
-{{- fail (printf "internal error: allowPercent for %s must be a bool, got %q." $key ($allowPercent | toString)) -}}
-{{- end -}}
-{{- $allowPercent = .allowPercent -}}
-{{- end -}}
-{{/* Spell out what the server takes, since the two size types differ only on percentages. */}}
 {{- $units := "a unit suffix the server accepts (b, kb, mb, gb, tb - all 1024-based)" -}}
 {{- if eq $raw "" -}}
 {{- fail (printf "%s is set to an empty value. Remove the key to use the server default, or give it %s." $key $units) -}}
 {{- end -}}
 {{- if hasSuffix "%" $raw -}}
-{{- if not $allowPercent -}}
-{{- fail (printf "%s is an absolute file size and does not take a percentage, got %q. Use %s." $key $shown $units) -}}
-{{- end -}}
 {{- $pct := trimSuffix "%" $raw | trim | trimPrefix "+" -}}
 {{- if not (regexMatch "^[0-9]+$" $pct) -}}
 {{- fail (printf "%s must be a whole percentage such as \"20%%\", got %q." $key $shown) -}}
@@ -341,23 +330,13 @@ Probe configuration
 {{- fail (printf "%s must be between 0 and 100 percent, got %q." $key $shown) -}}
 {{- end -}}
 {{- else if not (regexMatch "^\\+?[0-9]+\\s*(kb|mb|gb|tb|b)$" $raw) -}}
-{{- if $allowPercent -}}
 {{- fail (printf "%s must carry %s or be a percentage, got %q. Bare numbers and Kubernetes suffixes such as Gi are rejected by InfluxDB and the pod will not start." $key $units $shown) -}}
-{{- else -}}
-{{- fail (printf "%s must carry %s, got %q. It is an absolute file size, so a percentage is not accepted either, and bare numbers and Kubernetes suffixes such as Gi are rejected by InfluxDB." $key $units $shown) -}}
-{{- end -}}
 {{- end -}}
 {{- end }}
 
 {{- define "influxdb3-core.validateMemorySizeKey" -}}
-{{- $src := .src -}}
-{{- $name := .name -}}
-{{- if and (hasKey $src $name) (not (kindIs "invalid" (get $src $name))) -}}
-{{- $args := dict "key" .key "value" (get $src $name) -}}
-{{- if hasKey . "allowPercent" -}}
-{{- $args = merge $args (dict "allowPercent" .allowPercent) -}}
-{{- end -}}
-{{- include "influxdb3-core.validateMemorySize" $args -}}
+{{- if and (hasKey .src .name) (not (kindIs "invalid" (get .src .name))) -}}
+{{- include "influxdb3-core.validateMemorySize" (dict "key" .key "value" (get .src .name)) -}}
 {{- end -}}
 {{- end }}
 
