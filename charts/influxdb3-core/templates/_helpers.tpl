@@ -279,16 +279,18 @@ Probe configuration
 {{- define "influxdb3-core.annotations" -}}
 {{- $annotations := dict }}
 {{- range $key, $value := . }}
-{{- $_ := set $annotations $key (ternary "" (include "influxdb3-core.plainInteger" $value) (kindIs "invalid" $value)) }}
+{{- $_ := set $annotations $key (include "influxdb3-core.plainInteger" $value) }}
 {{- end }}
 {{- toYaml $annotations }}
 {{- end }}
 
 {{- define "influxdb3-core.plainInteger" -}}
+{{- if not (kindIs "invalid" .) -}}
 {{- if and (kindIs "float64" .) (eq (floor .) .) -}}
 {{- printf "%.0f" . -}}
 {{- else -}}
 {{- toString . -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 

@@ -3,10 +3,7 @@
 {{- $pluginPersistence := get $processingEngine "persistence" | default dict }}
 {{- $pluginPersistenceEnabled := get $pluginPersistence "enabled" | default false }}
 {{- $existingPluginsClaim := get $pluginPersistence "existingClaim" }}
-{{- $nodeId := .Values.nodeId }}
-{{- if not (kindIs "invalid" $nodeId) }}
-{{- $nodeId = include "influxdb3-core.plainInteger" $nodeId }}
-{{- end }}
+{{- $nodeId := include "influxdb3-core.plainInteger" .Values.nodeId }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -111,7 +108,7 @@ spec:
             {{- range $entry := $entries }}
             {{- $names = append $names $entry.name }}
             {{- if hasKey $entry "value" }}
-            {{- $_ := set $entry "value" (ternary "" (include "influxdb3-core.plainInteger" $entry.value) (kindIs "invalid" $entry.value)) }}
+            {{- $_ := set $entry "value" (include "influxdb3-core.plainInteger" $entry.value) }}
             {{- end }}
             {{- end }}
             {{- toYaml $entries | nindent 12 }}
