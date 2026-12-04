@@ -265,7 +265,7 @@ data:
   {{- end }}
   {{- end }}
 
-  {{- $shutdown := .Values.shutdown | default dict }}
-  {{- if and (hasKey $shutdown "timeout") (not (kindIs "invalid" (get $shutdown "timeout"))) }}
-  INFLUXDB3_SHUTDOWN_TIMEOUT: {{ include "influxdb3-core.quote" (get $shutdown "timeout") }}
+  {{- $timeout := index (.Values.shutdown | default dict) "timeout" }}
+  {{- if ne $timeout nil }}
+  INFLUXDB3_SHUTDOWN_TIMEOUT: {{ include "influxdb3-core.quote" $timeout }}
   {{- end }}

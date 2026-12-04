@@ -340,18 +340,15 @@ Probe configuration
 {{- end }}
 
 {{- define "influxdb3-core.terminationGracePeriodValue" -}}
-{{- $shutdown := .Values.shutdown | default dict -}}
-{{- if hasKey $shutdown "terminationGracePeriodSeconds" -}}
-{{- $v := get $shutdown "terminationGracePeriodSeconds" -}}
-{{- if not (kindIs "invalid" $v) -}}
+{{- $v := index (.Values.shutdown | default dict) "terminationGracePeriodSeconds" -}}
+{{- if ne $v nil -}}
 {{- regexReplaceAll "^0+([0-9])" (include "influxdb3-core.plainInteger" $v | trim) "${1}" -}}
-{{- end -}}
 {{- end -}}
 {{- end }}
 
 {{- define "influxdb3-core.checkShutdownConfig" -}}
 {{- $shutdown := .Values.shutdown | default dict -}}
-{{- $hasGrace := and (hasKey $shutdown "terminationGracePeriodSeconds") (not (kindIs "invalid" (get $shutdown "terminationGracePeriodSeconds"))) -}}
+{{- $hasGrace := ne (index $shutdown "terminationGracePeriodSeconds") nil -}}
 {{- $grace := include "influxdb3-core.terminationGracePeriodValue" . -}}
 {{/* kubelet holds the grace period as nanoseconds in an int64, which ends near 9.2e9 seconds. */}}
 {{- if and $hasGrace (not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace)) -}}
