@@ -65,8 +65,7 @@ Image reference
 {{- define "influxdb3-core.image" -}}
 {{- $registry := .Values.image.registry }}
 {{- $repository := .Values.image.repository }}
-{{- $tag := include "influxdb3-core.imageTag" . }}
-{{- printf "%s/%s:%s" $registry $repository $tag }}
+{{- printf "%s/%s:%s" $registry $repository (include "influxdb3-core.imageTag" .) }}
 {{- end }}
 
 {{/*
