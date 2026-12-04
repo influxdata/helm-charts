@@ -82,20 +82,10 @@ objectStorage:
 ## Authentication
 
 Authentication is enabled by default. To bootstrap an offline admin token,
-generate the token file before installation:
+[generate `admin-token.json`](https://docs.influxdata.com/influxdb3/core/admin/tokens/admin/preconfigured/#generate-an-offline-admin-token-file)
+before installing, then create a Secret:
 
 ```sh
-influxdb3 create token --admin \
-  --name bootstrap-admin \
-  --expiry 365d \
-  --offline \
-  --output-file admin-token.json
-```
-
-Restrict access to the file, then create a Secret:
-
-```sh
-chmod 600 admin-token.json
 kubectl create secret generic influxdb3-admin-token \
   --from-file=admin-token.json=./admin-token.json
 ```
@@ -173,6 +163,9 @@ The chart rejects an authenticated ServiceMonitor configuration that leaves
 When backend TLS is enabled, the ServiceMonitor uses HTTPS. Configure
 `serviceMonitor.tlsConfig` if Prometheus needs custom TLS settings.
 
+Review the [upgrade metrics guidance](UPGRADING-3.10-TO-3.12.md#review-the-behavior-changes).
+The upgrade changes metric labels and splits HTTP and gRPC request counters.
+
 ## Processing Engine
 
 The InfluxDB 3 Core image enables the Processing Engine with
@@ -195,29 +188,66 @@ By default, plugin files and installed packages are ephemeral unless
 Optional settings include `processingEngine.pluginRepo`,
 `processingEngine.virtualEnvLocation`, and `processingEngine.packageManager`.
 
-Install Python package dependencies after the pod is running:
+InfluxDB 3.11+ also supports:
 
-```sh
-kubectl exec -it POD_NAME -- \
-  influxdb3 install package \
-    --plugin-dir /plugins \
-    --token AUTH_TOKEN \
-    pandas
-```
+- `processingEngine.disablePackageManagement`: prevents Python environment
+  changes and package installation, taking precedence over `packageManager`.
+- `processingEngine.asyncTriggerConcurrencyLimit`: limits concurrent async
+  trigger invocations; leaving it unset keeps the server's unlimited default.
 
-Replace `POD_NAME` with the InfluxDB pod name and `AUTH_TOKEN` with an admin
-token. Omit `--token AUTH_TOKEN` when authentication is disabled.
+To reuse a plugins PVC, set `processingEngine.persistence.enabled=true` and
+`processingEngine.persistence.existingClaim` to its name. The PVC must exist in
+the release namespace; `storageClass`, `size`, and `accessMode` are then ignored.
+The chart does not copy existing plugin data. Changing an existing StatefulSet's
+claim templates may require recreating the StatefulSet while retaining its PVCs.
 
-For programmatic installation or CI/CD workflows, use the
+Once the pod is running, use `kubectl exec -it POD_NAME --` to run the
+[Core package installation command](https://docs.influxdata.com/influxdb3/core/reference/cli/influxdb3/install/package/)
+inside it. For automated installation, use the
 [package installation HTTP API](https://docs.influxdata.com/influxdb3/core/plugins/#manage-plugin-dependencies).
-The chart does not install packages automatically.
 
 ## Configuration
+
+`nodeId` defaults to `$(POD_NAME)`. When reusing data from an existing Core
+deployment, set it to that deployment's original node ID:
+
+```yaml
+nodeId: "existing-node"
+```
+
+The node ID determines which stored data the server loads. Keep it unchanged
+when reusing that data.
 
 Values under `wal`, `logs`, `telemetry`, `datafusion`, `memory`, `caching`, and
 `dataLifecycle` map to the documented InfluxDB 3 Core environment variables.
 Use `extraEnv`, `extraVolumes`, and `extraVolumeMounts` for options not exposed
 directly by the chart.
+
+`memory.execMemPoolSize`, `memory.forceSnapshotMemSize`, and
+`caching.fileCacheSize` use the
+[Core size syntax](https://docs.influxdata.com/influxdb3/core/reference/config-options/#size-option-values).
+The chart preserves the original parsing of `execMemPoolBytes`,
+`forceSnapshotMemThreshold`, and `parquetMemCacheSize`. If both Helm keys are
+set, the newer key takes precedence.
+
+Shared configuration emits compatible old and new environment variable names
+where necessary for 3.10.5 and 3.12.3. Legacy bare sizes stay under the legacy name
+so they are not reinterpreted by the new parser. `image.tag` overrides remain
+effective, including when carried over with `--reuse-values`.
+
+`objectStorage.cacheEndpoint` is ignored in 3.11+. The
+`dataLifecycle.hardDeleteDefaultDuration` option has never affected server
+behavior; newer binaries warn when it is set. Both keys remain accepted for
+existing values files, but remove them from new configurations.
+
+Use `shutdown.timeout` for the connection-drain timeout and
+`shutdown.terminationGracePeriodSeconds` for Kubernetes' termination grace
+period. Leave time beyond the drain for background work and WAL shutdown; for
+example, use `60s` and `90`, respectively. Unset values keep the server and
+Kubernetes defaults. The chart rejects an explicit grace period that cannot
+outlast the drain. If grace is omitted, `shutdown.timeout` must be less than
+Kubernetes' default 30 seconds. A known `extraEnv` timeout at or above that
+default produces a Helm notes warning.
 
 StatefulSet updates use `RollingUpdate` by default. Set
 `updateStrategy.type=OnDelete` when pod replacement must be controlled
@@ -225,12 +255,56 @@ manually. Core remains a single-replica deployment with either strategy.
 
 ## Upgrading
 
+Chart 0.2.0 targets InfluxDB 3 Core 3.12.3. Before upgrading from chart 0.1.1
+(Core 3.10.5), follow [UPGRADING-3.10-TO-3.12.md](UPGRADING-3.10-TO-3.12.md).
+This direct upgrade includes the 3.11 configuration changes and the one-way
+3.12 catalog change. Back up `{prefix}/catalog/` before the first 3.12 start.
+
 ```sh
 helm repo update
-helm upgrade core influxdata/influxdb3-core -f my-values.yaml
+helm upgrade core influxdata/influxdb3-core -f my-values.yaml --set-string acknowledgeUpgrade=3.12
 ```
 
-The single Core pod is unavailable while it restarts.
+The single Core pod is unavailable while it restarts. The acknowledgement is
+required for upgrades to 3.12 or later, or to an unknown image version (a tag
+outside the `X.Y.Z-core` and `vX.Y.Z-core` formats), until Helm can read a
+recorded boundary of 3.12 or later. Unknown image tags cannot create that
+marker. Fresh installs do not require acknowledgement. The marker records
+chart configuration history, not backup or catalog-migration completion.
+
+## Extra Objects
+
+Use `extraObjects` (default `[]`) to add Kubernetes resources to the release.
+Entries can be YAML objects or strings; both support Helm templating.
+
+```yaml
+extraObjects:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: "{{ .Release.Name }}-custom"
+      namespace: "{{ .Release.Namespace }}"
+    data:
+      release: "{{ .Release.Name }}"
+```
+
+Load a file with `--set-file`:
+
+```sh
+helm upgrade --install core . -f my-values.yaml --set-file 'extraObjects[0]=extra-manifest.yaml'
+```
+
+- `--set-file` updates the indexed entry in the values assembled for that
+  command, but Helm does not merge that resulting list with `extraObjects`
+  stored by the previous release. When adding an entry, include all existing
+  entries in the values files passed to the same upgrade, then use an unused
+  index. Do not rely on `--reuse-values` to preserve omitted entries.
+- Object-form substitutions can break YAML or silently change values. For
+  arbitrary text, use string entries/files and apply `quote` to the complete
+  field value.
+- See [Helm's resource adoption guide](https://helm.sh/docs/v3/topics/advanced/#allow-helm-to-take-ownership-of-existing-resources)
+  for `--take-ownership` (Helm 3.17+). Cross-release transfers need a separate
+  migration because the original release can still delete transferred resources on upgrade or uninstall.
 
 ## Uninstallation
 
@@ -252,6 +326,8 @@ Remote object-store data is not deleted by uninstalling the chart.
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `image.tag` | Image tag override | `""` (`<appVersion>-core`) |
+| `nodeId` | InfluxDB node ID; preserve it when reusing existing data | `$(POD_NAME)` |
+| `acknowledgeUpgrade` | One-time acknowledgement of the 3.12 upgrade boundary | `""` |
 | `objectStorage.type` | `file`, `memory`, `memory-throttled`, `s3`, `google`, or `azure` | `s3` |
 | `objectStorage.file.persistence.size` | Local file-store PVC size | `100Gi` |
 | `security.auth.disabled` | Start without authentication | `false` |
@@ -259,6 +335,11 @@ Remote object-store data is not deleted by uninstalling the chart.
 | `security.tls.enabled` | Enable backend TLS | `false` |
 | `processingEngine.persistence.enabled` | Create a plugin PVC | `false` |
 | `processingEngine.persistence.size` | Plugin PVC size | `5Gi` |
+| `processingEngine.persistence.existingClaim` | Existing plugins PVC in the release namespace | `""` |
+| `processingEngine.disablePackageManagement` | Prevent Python environment changes and package installation (3.11+) | unset |
+| `processingEngine.asyncTriggerConcurrencyLimit` | Concurrent async trigger invocations (3.11+) | unset |
+| `shutdown.timeout` | Connection-drain timeout | server default |
+| `shutdown.terminationGracePeriodSeconds` | Pod termination grace period | Kubernetes default |
 | `ingress.enabled` | Create HTTP and Flight ingresses | `false` |
 | `serviceMonitor.enabled` | Create a Prometheus Operator ServiceMonitor | `false` |
 | `serviceMonitor.tlsConfig` | Prometheus Operator TLS settings for metrics scraping | `{}` |
