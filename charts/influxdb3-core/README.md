@@ -266,8 +266,10 @@ Use `shutdown.timeout` for the connection-drain timeout and
 `shutdown.terminationGracePeriodSeconds` for Kubernetes' termination grace
 period. Leave time beyond the drain for background work and WAL shutdown; for
 example, use `60s` and `90`, respectively. Unset values keep the server and
-Kubernetes defaults. The chart rejects an explicitly configured grace period
-that cannot outlast the configured drain.
+Kubernetes defaults. The chart rejects an explicit grace period that cannot
+outlast the drain. If grace is omitted, `shutdown.timeout` must be less than
+Kubernetes' default 30 seconds. A known `extraEnv` timeout at or above that
+default produces a Helm notes warning.
 
 StatefulSet updates use `RollingUpdate` by default. Set
 `updateStrategy.type=OnDelete` when pod replacement must be controlled

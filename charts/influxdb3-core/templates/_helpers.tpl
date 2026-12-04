@@ -418,7 +418,11 @@ Probe configuration
 {{- if and $hasGrace (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than %s (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $timeoutKey $raw) -}}
 {{- else if and (not $hasGrace) (ge $drainMs 30000.0) -}}
-{{ $timeoutKey }} reaches or exceeds Kubernetes' default 30s pod grace period. Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+{{- $message := printf "%s reaches or exceeds Kubernetes' default 30s pod grace period. Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown." $timeoutKey -}}
+{{- if eq $timeoutKey "shutdown.timeout" -}}
+{{- fail $message -}}
+{{- end -}}
+{{ $message }}
 {{- end -}}
 {{- else if and $hasGrace (eq $timeoutKey "shutdown.timeout") -}}
 {{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}

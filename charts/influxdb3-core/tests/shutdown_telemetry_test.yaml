@@ -36,29 +36,30 @@ tests:
     asserts:
       - notExists:
           path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
-  - it: keeps the chart's own timeout example rendering
+  - it: accepts a timeout shorter than Kubernetes' default grace period
     template: templates/configmap.yaml
     set:
-      shutdown.timeout: 30s
+      shutdown.timeout: 29s
     asserts:
       - equal:
           path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
-          value: 30s
-  - it: passes a timeout longer than kubelet's default through, as the release did
-    template: templates/configmap.yaml
+          value: 29s
+  - it: rejects a timeout longer than Kubernetes' default grace period
     set:
       shutdown.timeout: 60s
     asserts:
-      - equal:
-          path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
-          value: 60s
-  - it: warns when the timeout equals Kubernetes' default grace period
-    template: templates/NOTES.txt
+      - failedTemplate:
+          errorMessage: >-
+            shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period.
+            Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+  - it: rejects a timeout equal to Kubernetes' default grace period
     set:
       shutdown.timeout: 30s
     asserts:
-      - matchRegexRaw:
-          pattern: "WARNING: shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period"
+      - failedTemplate:
+          errorMessage: >-
+            shutdown.timeout reaches or exceeds Kubernetes' default 30s pod grace period.
+            Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
   - it: warns when extraEnv extends the timeout beyond Kubernetes' default grace period
     template: templates/NOTES.txt
     set:
@@ -72,6 +73,7 @@ tests:
     template: templates/configmap.yaml
     set:
       shutdown.timeout: 1M
+      shutdown.terminationGracePeriodSeconds: 2700000
     asserts:
       - equal:
           path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
@@ -204,10 +206,11 @@ tests:
       shutdown.terminationGracePeriodSeconds: 90
     asserts:
       - failedTemplate: {}
-  - it: still passes a fractional timeout through without a grace period
+  - it: passes a fractional hour timeout through with sufficient grace
     template: templates/configmap.yaml
     set:
       shutdown.timeout: 1.5h
+      shutdown.terminationGracePeriodSeconds: 5401
     asserts:
       - equal:
           path: data.INFLUXDB3_SHUTDOWN_TIMEOUT
