@@ -59,8 +59,8 @@ data:
   INFLUXDB3_DISABLE_AUTHZ: {{ include "influxdb3-core.quote" (join "," .Values.security.auth.disableAuthz) }}
   {{- end }}
   {{- $recovery := .Values.security.auth.adminToken.recovery | default dict }}
-  {{- if get $recovery "httpBind" }}
-  INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR: {{ include "influxdb3-core.quote" (get $recovery "httpBind") }}
+  {{- with $bind := get $recovery "httpBind" }}
+  INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR: {{ include "influxdb3-core.quote" $bind }}
   {{- end }}
   {{- with .Values.objectStorage }}
   {{- if ne .connectionLimit nil }}

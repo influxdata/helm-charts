@@ -169,7 +169,8 @@ security:
       file: ""
       # Admin token recovery configuration
       # recovery:
-      #   httpBind: "127.0.0.1:8182"     # Recovery bind address when enabled (doc default)
+      #   httpBind: "127.0.0.1:8182"  # Omit to keep recovery disabled.
+      #   allowNonLoopback: false     # Set to true to allow non-loopback recovery.
 
 # HTTP server configuration
 http:

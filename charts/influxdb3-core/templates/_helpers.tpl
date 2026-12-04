@@ -181,6 +181,16 @@ Validate chart configuration
 {{- if and (get $adminToken "existingSecret") (get $adminToken "file") }}
 {{- fail "Set only one of security.auth.adminToken.existingSecret or security.auth.adminToken.file." }}
 {{- end }}
+{{- $recovery := get $adminToken "recovery" | default dict -}}
+{{- $allowNonLoopback := get $recovery "allowNonLoopback" -}}
+{{- if and (hasKey $recovery "allowNonLoopback") (not (kindIs "bool" $allowNonLoopback)) -}}
+{{- fail "security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false)." -}}
+{{- end -}}
+{{- $bind := get $recovery "httpBind" -}}
+{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) -}}
+{{- if and $bind (not $loopback) (not $allowNonLoopback) -}}
+{{- fail "Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery." -}}
+{{- end -}}
 {{- $processingEngine := .Values.processingEngine | default dict -}}
 {{- $packageManager := get $processingEngine "packageManager" | default "" -}}
 {{- if and $packageManager (not (has $packageManager (list "discover" "pip" "uv" "disabled"))) }}

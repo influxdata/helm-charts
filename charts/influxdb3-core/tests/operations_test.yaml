@@ -129,14 +129,49 @@ tests:
     asserts:
       - notExists:
           path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
-  - it: renders recovery.httpBind
+  - it: renders a non-loopback recovery bind with explicit opt-in
     template: templates/configmap.yaml
     set:
       security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+      security.auth.adminToken.recovery.allowNonLoopback: true
     asserts:
       - equal:
           path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
           value: "0.0.0.0:8182"
+  - it: renders an IPv4 loopback recovery bind
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "127.0.0.2:8182"
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "127.0.0.2:8182"
+  - it: renders an IPv6 loopback recovery bind
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "[::1]:8182"
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "[::1]:8182"
+  - it: rejects a retained non-loopback recovery bind on an upgrade pinned to Core 3.10.5
+    template: templates/configmap.yaml
+    release:
+      upgrade: true
+    set:
+      image.tag: 3.10.5-core
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+    asserts:
+      - failedTemplate:
+          errorMessage: Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery.
+  - it: rejects a quoted non-loopback recovery opt-in
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+      security.auth.adminToken.recovery.allowNonLoopback: "true"
+    asserts:
+      - failedTemplate:
+          errorMessage: security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false).
   - it: reuses an existing plugins claim
     template: templates/statefulset.yaml
     set:

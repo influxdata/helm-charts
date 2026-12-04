@@ -51,10 +51,10 @@ an older pod revision reading the updated ConfigMap.
 
 - The chart now correctly applies
   `security.auth.adminToken.recovery.httpBind`. Earlier chart versions ignored
-  it. A retained address now enables the unauthenticated recovery listener
-  when a pod restarts. A non-loopback address can make that listener
-  reachable from outside the pod. Remove `httpBind` before upgrading if
-  recovery should remain disabled.
+  it. A non-loopback bind can expose unauthenticated admin-token recovery
+  outside the pod. Any non-loopback bind requires
+  `security.auth.adminToken.recovery.allowNonLoopback: true`. Remove `httpBind`
+  to keep recovery disabled, or use a loopback address for local recovery.
 - In 3.11, several write/compaction metrics lose the `db` label. Review dashboards
   that filter or group by it; a per-database series is not recreated by removing
   a filter from the query.
