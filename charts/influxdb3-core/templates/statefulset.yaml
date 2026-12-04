@@ -3,6 +3,8 @@
 {{- $pluginPersistence := get $processingEngine "persistence" | default dict }}
 {{- $pluginPersistenceEnabled := get $pluginPersistence "enabled" | default false }}
 {{- $existingPluginsClaim := get $pluginPersistence "existingClaim" }}
+{{- $reusePluginsClaim := and $pluginPersistenceEnabled $existingPluginsClaim }}
+{{- $createPluginsClaim := and $pluginPersistenceEnabled (not $existingPluginsClaim) }}
 {{- $nodeId := include "influxdb3-core.plainInteger" .Values.nodeId }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -175,9 +177,9 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if or (eq .Values.objectStorage.type "google") (and (eq .Values.objectStorage.type "s3") .Values.objectStorage.s3.credentialsFile) .Values.security.tls.enabled (get $tlsCa "existingSecret") .Values.security.auth.adminToken.existingSecret (and $pluginPersistenceEnabled $existingPluginsClaim) .Values.extraVolumes }}
+      {{- if or (eq .Values.objectStorage.type "google") (and (eq .Values.objectStorage.type "s3") .Values.objectStorage.s3.credentialsFile) .Values.security.tls.enabled (get $tlsCa "existingSecret") .Values.security.auth.adminToken.existingSecret $reusePluginsClaim .Values.extraVolumes }}
       volumes:
-        {{- if and $pluginPersistenceEnabled $existingPluginsClaim }}
+        {{- if $reusePluginsClaim }}
         - name: plugins
           persistentVolumeClaim:
             claimName: {{ $existingPluginsClaim | quote }}
@@ -220,7 +222,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       {{- end }}
-  {{- if or (eq .Values.objectStorage.type "file") (and $pluginPersistenceEnabled (not $existingPluginsClaim)) }}
+  {{- if or (eq .Values.objectStorage.type "file") $createPluginsClaim }}
   volumeClaimTemplates:
     {{- if eq .Values.objectStorage.type "file" }}
     - metadata:
@@ -235,7 +237,7 @@ spec:
           requests:
             storage: {{ .Values.objectStorage.file.persistence.size }}
     {{- end }}
-    {{- if and $pluginPersistenceEnabled (not $existingPluginsClaim) }}
+    {{- if $createPluginsClaim }}
     - metadata:
         name: plugins
       spec:
