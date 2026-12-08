@@ -453,3 +453,16 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content: {name: INFLUXDB3_DATA_DIR, value: '$(INFLUXDB3_DB_DIR)'}
+  - it: rejects an optional canonical data directory alongside a legacy override
+    set:
+      objectStorage.type: file
+      extraEnv:
+        - {name: INFLUXDB3_DB_DIR, value: /var/lib/influxdb3/existing}
+        - name: INFLUXDB3_DATA_DIR
+          valueFrom:
+            configMapKeyRef: {name: data-settings, key: data-dir, optional: true}
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            objectStorage.type=file cannot combine INFLUXDB3_DB_DIR with an optional INFLUXDB3_DATA_DIR reference in extraEnv.
+            Make INFLUXDB3_DATA_DIR required, or remove it to keep INFLUXDB3_DB_DIR in effect.

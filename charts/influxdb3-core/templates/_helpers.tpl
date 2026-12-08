@@ -111,6 +111,8 @@ Validate chart configuration
 {{- $authFlagChecks := dict -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- $exemptionsKnown := true -}}
+{{- $hasLegacyDataDir := false -}}
+{{- $dataDirValueFrom := dict -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
 {{- $literalFalse := and (not .valueFrom) (eq (get . "value" | toString) "false") -}}
@@ -124,6 +126,10 @@ Validate chart configuration
 {{- range splitList "," $value -}}
 {{- $exemptions = append $exemptions (trim .) -}}
 {{- end -}}
+{{- else if eq .name "INFLUXDB3_DB_DIR" -}}
+{{- $hasLegacyDataDir = true -}}
+{{- else if eq .name "INFLUXDB3_DATA_DIR" -}}
+{{- $dataDirValueFrom = .valueFrom -}}
 {{- end -}}
 {{- end -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
@@ -140,6 +146,13 @@ Validate chart configuration
 {{- if and $checkAuth .Values.serviceMonitor.enabled (not (has "metrics" $exemptions)) }}
 {{- fail "serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
+{{- if and (eq $type "file") $hasLegacyDataDir (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- range $source := $dataDirValueFrom -}}
+{{- if and $source $source.optional -}}
+{{- fail "objectStorage.type=file cannot combine INFLUXDB3_DB_DIR with an optional INFLUXDB3_DATA_DIR reference in extraEnv. Make INFLUXDB3_DATA_DIR required, or remove it to keep INFLUXDB3_DB_DIR in effect." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $tlsCa := .Values.objectStorage.tlsCa | default dict -}}
 {{- if and (get $tlsCa "certPath") (get $tlsCa "existingSecret") }}
 {{- fail "Set only one of objectStorage.tlsCa.certPath or objectStorage.tlsCa.existingSecret." }}
