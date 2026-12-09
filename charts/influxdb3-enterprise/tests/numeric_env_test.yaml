@@ -56,7 +56,22 @@ tests:
   - it: writes large numbers in full in the ingester environment
     template: templates/ingester-statefulset.yaml
     values: [values/large-numbers.yaml]
+    set:
+      extraEnv:
+        - {name: EXTRA_NUMBER, value: 1000000}
+        - {name: EXTRA_FLAG, value: "true"}
+      ingester.extraEnv:
+        - {name: EXTRA_FLAG, value: false}
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: EXTRA_NUMBER, value: "1000000"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: EXTRA_FLAG, value: "false"}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: EXTRA_FLAG, value: "true"}
       - contains:
           path: spec.template.spec.containers[0].env
           content:

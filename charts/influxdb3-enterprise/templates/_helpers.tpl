@@ -510,7 +510,12 @@ Component-specific entries override global entries with the same name.
 {{- $extraEnv = append $extraEnv $env -}}
 {{- end }}
 {{- end }}
-{{- $extraEnv = concat $authEnv $extraEnv $logsEnv $component -}}
+{{- $extraEnv = deepCopy (concat $authEnv $extraEnv $logsEnv $component) -}}
+{{- range $env := $extraEnv -}}
+{{- if has (kindOf $env.value) (list "bool" "int" "int64" "float64") -}}
+{{- $_ := set $env "value" (include "influxdb3-enterprise.plainInteger" $env.value) -}}
+{{- end -}}
+{{- end -}}
 {{- if $extraEnv }}
 {{- toYaml $extraEnv }}
 {{- end }}

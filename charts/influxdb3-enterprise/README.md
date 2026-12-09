@@ -604,6 +604,7 @@ extraEnv:
 ```
 
 Use component-specific `extraEnv` to target only one component. Component-specific entries override top-level `extraEnv` entries with the same `name`.
+The chart renders literal numbers and booleans in `extraEnv.value` as strings.
 
 ```yaml
 ingester:
