@@ -651,8 +651,7 @@ Configured product version, when identifiable from the effective image tag.
 Unknown tags return no version; do not fall back to the chart's appVersion.
 */}}
 {{- define "influxdb3-enterprise.targetProductVersion" -}}
-{{- $tag := include "influxdb3-enterprise.imageTag" . -}}
-{{- regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag | trimPrefix "v" -}}
+{{- include "influxdb3-enterprise.imageTag" . | regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" | trimPrefix "v" -}}
 {{- end }}
 
 {{/*
@@ -672,8 +671,7 @@ Image reference
 {{- define "influxdb3-enterprise.image" -}}
 {{- $registry := .Values.image.registry }}
 {{- $repository := .Values.image.repository }}
-{{- $tag := include "influxdb3-enterprise.imageTag" . }}
-{{- printf "%s/%s:%s" $registry $repository $tag }}
+{{- printf "%s/%s:%s" $registry $repository (include "influxdb3-enterprise.imageTag" .) }}
 {{- end }}
 
 {{/*
