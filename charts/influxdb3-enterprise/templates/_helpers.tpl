@@ -598,6 +598,60 @@ PachaTree environment variables shared by storage roles.
 {{- end }}
 {{- end }}
 
+{{/* Return the enabled components whose endpoint is known to require credentials. */}}
+{{- define "influxdb3-enterprise.componentsRequiringEndpointAuth" -}}
+{{- $version := include "influxdb3-enterprise.targetProductVersion" .root -}}
+{{- if and $version (semverCompare ">=3.11.0" $version) -}}
+{{- $auth := .root.Values.security.auth -}}
+{{- $global := .root.Values.extraEnv | default list -}}
+{{- $protected := list -}}
+{{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" -}}
+{{- $component := get $.root.Values $name | default dict -}}
+{{- if $component.enabled -}}
+{{- $env := dict -}}
+{{- range $entry := concat $global ($component.extraEnv | default list) -}}
+{{- if has $entry.name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH" "INFLUXDB3_DISABLE_AUTHZ") -}}
+{{- $_ := set $env $entry.name $entry -}}
+{{- end -}}
+{{- end -}}
+{{/* The ConfigMap supplies the canonical flag when chart-level auth is disabled. */}}
+{{- $withoutAuth := get $env "INFLUXDB3_WITHOUT_AUTH" -}}
+{{- if and (not $withoutAuth) (not $auth.disabled) -}}
+{{- $withoutAuth = get $env "INFLUXDB3_START_WITHOUT_AUTH" -}}
+{{- end -}}
+{{- $authRequired := not $auth.disabled -}}
+{{- if $withoutAuth -}}
+{{- $authRequired = and (not $withoutAuth.valueFrom) (eq (get $withoutAuth "value" | toString) "false") -}}
+{{- end -}}
+{{- if $authRequired -}}
+{{- $exemptions := join "," ($auth.disableAuthz | default list) -}}
+{{- $known := true -}}
+{{- with get $env "INFLUXDB3_DISABLE_AUTHZ" -}}
+{{- $exemptions = get . "value" | toString -}}
+{{- $known = and (not .valueFrom) (not (contains "$(" $exemptions)) -}}
+{{- end -}}
+{{- $exempt := false -}}
+{{- range splitList "," $exemptions -}}
+{{- $exempt = or $exempt (eq (trim .) $.endpoint) -}}
+{{- end -}}
+{{- if and $known (not $exempt) -}}
+{{- $protected = append $protected $name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join ", " $protected -}}
+{{- end -}}
+{{- end }}
+
+{{- define "influxdb3-enterprise.validateProbeAuth" -}}
+{{- if .Values.probes.enabled -}}
+{{- with include "influxdb3-enterprise.componentsRequiringEndpointAuth" (dict "root" . "endpoint" "health") -}}
+{{- fail (printf "probes.enabled=true requires unauthenticated access to /health for %s. Check security.auth.disableAuthz and extraEnv auth overrides." .) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/*
 Probe configuration (shared across components)
 */}}

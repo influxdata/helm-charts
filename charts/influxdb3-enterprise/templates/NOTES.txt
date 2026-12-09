@@ -200,6 +200,14 @@ WARNING: Shutdown timeout reaches or exceeds {{ ternary "Kubernetes' default 30s
 Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
 {{- end }}
 
+{{- if .Values.serviceMonitor.enabled }}
+{{- with include "influxdb3-enterprise.componentsRequiringEndpointAuth" (dict "root" . "endpoint" "metrics") }}
+
+WARNING: ServiceMonitor scrapes /metrics without credentials, but authentication is required for {{ . }}.
+Check security.auth.disableAuthz and extraEnv auth overrides.
+{{- end }}
+{{- end }}
+
 {{- if not (or .Values.license.email .Values.license.file .Values.license.existingSecret) }}
 
 ⚠️  WARNING: No license configured!
