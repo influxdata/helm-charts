@@ -1,0 +1,209 @@
+suite: Core operational settings
+release:
+  name: t
+  namespace: default
+tests:
+  - it: keeps the enlarged startup window
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 184
+  - it: accepts auth exemptions for probes and ServiceMonitor from extraEnv
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "health, metrics"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: rejects probes when the canonical auth flag enables auth and extraEnv removes the health exemption
+    set:
+      security.auth.disabled: true
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: metrics}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: defers checks for auth exemptions supplied through valueFrom
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - name: INFLUXDB3_DISABLE_AUTHZ
+          valueFrom:
+            secretKeyRef:
+              name: auth-settings
+              key: exemptions
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for an explicit canonical auth flag
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: true}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for an explicit legacy auth flag
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: true}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for auth exemptions supplied through env expansion
+    template: templates/configmap.yaml
+    set:
+      security.auth.disableAuthz: []
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: AUTHZ_EXEMPTIONS, value: "health,metrics"}
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "$(AUTHZ_EXEMPTIONS)"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: rejects ServiceMonitor when extraEnv removes the metrics exemption
+    set:
+      security.auth.disableAuthz: [health, metrics]
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: health}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects ServiceMonitor when the canonical flag enables auth despite a legacy true
+    set:
+      security.auth.disableAuthz: [health]
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: uses the legacy auth flag on 3.10.5
+    set:
+      image.tag: 3.10.5-core
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers checks for conflicting auth flags on a custom image tag
+    set:
+      image.tag: 3.12.3-custom-build
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+    asserts:
+      - notFailedTemplate: {}
+  - it: omits token mounts by default
+    template: templates/statefulset.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: admin-token
+          any: true
+  - it: uses the Kubernetes default mode for the mounted admin token
+    template: templates/statefulset.yaml
+    set:
+      security.auth.adminToken.existingSecret: bootstrap
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].secret.secretName
+          value: bootstrap
+      - notExists:
+          path: spec.template.spec.volumes[0].secret.defaultMode
+  - it: leaves admin token recovery disabled by default
+    template: templates/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+  - it: renders a non-loopback recovery bind with explicit opt-in
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+      security.auth.adminToken.recovery.allowNonLoopback: true
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+  - it: renders an IPv4 loopback recovery bind
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "127.0.0.2:8182"
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "127.0.0.2:8182"
+  - it: renders an IPv6 loopback recovery bind
+    template: templates/configmap.yaml
+    set:
+      security.auth.adminToken.recovery.httpBind: "[::1]:8182"
+    asserts:
+      - equal:
+          path: data.INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "[::1]:8182"
+  - it: rejects a retained non-loopback recovery bind on an upgrade pinned to Core 3.10.5
+    release:
+      upgrade: true
+    set:
+      image.tag: 3.10.5-core
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+    asserts:
+      - failedTemplate:
+          errorMessage: Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery.
+  - it: rejects a quoted non-loopback recovery opt-in
+    set:
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+      security.auth.adminToken.recovery.allowNonLoopback: "true"
+    asserts:
+      - failedTemplate:
+          errorMessage: security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false).
+  - it: reuses an existing plugins claim
+    template: templates/statefulset.yaml
+    set:
+      processingEngine.persistence.enabled: true
+      processingEngine.persistence.existingClaim: plugins-existing
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: plugins
+            persistentVolumeClaim:
+              claimName: plugins-existing
+      - notExists:
+          path: spec.volumeClaimTemplates
+  - it: ignores an existing plugins claim when persistence is disabled
+    template: templates/statefulset.yaml
+    set:
+      processingEngine.persistence.enabled: false
+      processingEngine.persistence.existingClaim: plugins-existing
+    asserts:
+      - notExists:
+          path: spec.volumeClaimTemplates
+      - notExists:
+          path: spec.template.spec.volumes
+  - it: keeps the data claim when reusing a plugins claim
+    template: templates/statefulset.yaml
+    set:
+      objectStorage.type: file
+      processingEngine.persistence.enabled: true
+      processingEngine.persistence.existingClaim: plugins-existing
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.name
+          value: data
+      - lengthEqual:
+          path: spec.volumeClaimTemplates
+          count: 1
