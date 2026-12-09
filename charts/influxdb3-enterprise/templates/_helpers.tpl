@@ -1073,7 +1073,7 @@ a number or a boolean as an annotation value, and toYaml keeps one from a values
 {{- define "influxdb3-enterprise.annotations" -}}
 {{- $annotations := dict }}
 {{- range $key, $value := . }}
-{{- $_ := set $annotations $key (ternary "" (include "influxdb3-enterprise.plainInteger" $value) (kindIs "invalid" $value)) }}
+{{- $_ := set $annotations $key (include "influxdb3-enterprise.plainInteger" $value) }}
 {{- end }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -1081,12 +1081,15 @@ a number or a boolean as an annotation value, and toYaml keeps one from a values
 {{/*
 Render a number from a values file as a plain decimal string. Such a number is a float64,
 and toString prints 1000000 as 1e+06, which clap rejects for a usize.
+A null value renders as an empty string.
 */}}
 {{- define "influxdb3-enterprise.plainInteger" -}}
+{{- if not (kindIs "invalid" .) -}}
 {{- if and (kindIs "float64" .) (eq (floor .) .) -}}
 {{- printf "%.0f" . -}}
 {{- else -}}
 {{- toString . -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 Reject a memory size the server will not take.
