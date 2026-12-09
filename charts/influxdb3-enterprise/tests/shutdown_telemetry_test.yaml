@@ -162,13 +162,26 @@ tests:
     asserts:
       - failedTemplate: {}
 
-  - it: rejects a fractional timeout when a grace period is set
+  - it: accepts a grace period longer than a fractional timeout
+    template: templates/ingester-statefulset.yaml
     set:
       shutdown.timeout: "1.5h"
-      shutdown.terminationGracePeriodSeconds: 10
+      shutdown.terminationGracePeriodSeconds: 5401
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 5401
+
+  - it: rejects a grace period equal to a fractional timeout
+    set:
+      shutdown.timeout: "1.5h"
+      shutdown.terminationGracePeriodSeconds: 5400
     asserts:
       - failedTemplate:
-          errorMessage: 'shutdown.timeout (1.5h) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it in whole units such as 90s or 1h 30m, or remove terminationGracePeriodSeconds.'
+          errorMessage: >-
+            shutdown.terminationGracePeriodSeconds (5400) is not longer than shutdown.timeout (1.5h),
+            so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown
+            before the drain starts, so leave a margin beyond the timeout.
 
   - it: rejects a timeout it cannot read when a grace period is set
     set:

@@ -426,12 +426,9 @@ grace period of `0` passes the check, but Kubernetes discourages a grace period
 of `0` for StatefulSet pods - the replacement can start under the same identity
 while the old pod is still running and writing.
 
-`shutdown.timeout` is passed to the server as written, and without a grace
-period the chart never rejects it. With one, the chart has to read the timeout to
-compare them, so it must be in humantime's whole units, abbreviated or spelled
-out, from nanoseconds to years - `90s`, `1h 30m`, `2 minutes`, `1d`. Upper-case
-`M` means months to the server, not minutes. A fraction such as `1.5h` is
-rejected there; write `90m`.
+The chart passes `shutdown.timeout` to the server as written. With an explicit
+grace period, it compares humantime durations such as `90s`, `1h 30m`, and `1.5h`.
+Upper-case `M` means months.
 
 `shutdown.timeout` is honoured on 3.9.12 and later 3.9 images and on 3.11+; no
 released 3.10.x has it, so there the variable is unknown and ignored, and the
