@@ -160,8 +160,7 @@ Notes:
 - The chart mounts it at `/etc/influxdb/admin-token/admin-token.json`.
 - `security.auth.adminToken.existingSecret` and `security.auth.adminToken.file` are mutually exclusive.
 - If using `security.auth.adminToken.file`, ensure that path exists inside the container (for example via `extraVolumes`/`extraVolumeMounts`).
-- `security.auth.adminToken.recovery.httpBind` enables an unauthenticated recovery endpoint. Use only when necessary and keep it accessible only from trusted networks.
-- See: https://docs.influxdata.com/influxdb3/enterprise/reference/config-options/#admin-token-recovery-http-bind
+- See the [admin token recovery documentation](https://docs.influxdata.com/influxdb3/enterprise/reference/config-options/#admin-token-recovery-http-bind) for recovery instructions.
 
 ### Preconfigured Permission Tokens
 
@@ -1462,6 +1461,7 @@ ingester:
 | `security.auth.permissionTokens.existingSecret` | Secret with offline permission tokens key `permission-tokens.json` | `""` |
 | `security.auth.permissionTokens.file` | Path to offline permission tokens file; mutually exclusive with `security.auth.permissionTokens.existingSecret` | `""` |
 | `security.auth.adminToken.recovery.httpBind` | Bind address for admin token recovery endpoint (`INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR`) | `""` |
+| `security.auth.adminToken.recovery.allowNonLoopback` | Acknowledge a non-loopback recovery bind and suppress its Helm warning | `false` |
 | `serviceAccount.automountServiceAccountToken` | Configure automatic mounting of the Kubernetes service account token in component pods and the created ServiceAccount | `not set` |
 | `extraEnv` | Extra environment variables applied to all components | `[]` |
 | `caching.fileCacheSize` | Parquet file cache size, counted against every component's budget | not set (server default) |

@@ -295,6 +295,10 @@ Validate admin token bootstrap config
 {{- if and $existingSecret $adminTokenFile -}}
 {{- fail "Set only one of security.auth.adminToken.existingSecret or security.auth.adminToken.file." -}}
 {{- end -}}
+{{- $recovery := get $adminToken "recovery" | default dict -}}
+{{- if and (hasKey $recovery "allowNonLoopback") (not (kindIs "bool" (get $recovery "allowNonLoopback"))) -}}
+{{- fail "security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false)." -}}
+{{- end -}}
 {{- end }}
 
 {{/*

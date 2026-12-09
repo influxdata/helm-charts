@@ -29,6 +29,15 @@ Preconfigured admin token:
   Token file path: /etc/influxdb/admin-token/admin-token.json
 {{- end }}
 
+{{- $recovery := get $adminToken "recovery" | default dict }}
+{{- $bind := get $recovery "httpBind" }}
+{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) }}
+{{- if and $bind (not $loopback) (not (get $recovery "allowNonLoopback")) }}
+
+WARNING: Non-loopback recovery.httpBind enables an unauthenticated admin token recovery endpoint.
+Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopback=true to acknowledge the bind.
+{{- end }}
+
 {{- /* Calculate total resource requests */ -}}
 {{- $totalCpuMillis := 0 }}
 {{- $totalMemoryGi := 0 }}
