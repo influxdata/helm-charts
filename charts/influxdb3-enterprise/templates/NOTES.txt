@@ -171,6 +171,35 @@ WARNING: objectStorage.cacheEndpoint is deprecated and has no effect with Influx
 WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by InfluxDB 3.12+. Remove it from your values before a future chart release.
 {{- end }}
 
+{{- $shutdown := .Values.shutdown | default dict }}
+{{- $configuredTimeout := index $shutdown "timeout" }}
+{{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . }}
+{{- $graceMs := mul (atoi (default "30" $grace)) 1000 | float64 }}
+{{- $globalExtraEnv := .Values.extraEnv | default list }}
+{{- $shortGrace := list }}
+{{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" }}
+{{- $component := get $.Values $name | default dict }}
+{{- if $component.enabled }}
+{{- $timeout := $configuredTimeout }}
+{{- $fromExtraEnv := false }}
+{{- range $env := concat $globalExtraEnv ($component.extraEnv | default list) }}
+{{- if eq $env.name "INFLUXDB3_SHUTDOWN_TIMEOUT" }}
+{{- $timeout = ternary (get $env "value") "" (not $env.valueFrom) }}
+{{- $fromExtraEnv = true }}
+{{- end }}
+{{- end }}
+{{- $drainMs := include "influxdb3-enterprise.shutdownTimeoutMillis" $timeout | float64 }}
+{{- if and (or (not $grace) $fromExtraEnv) (gt $drainMs 0.0) (ge $drainMs $graceMs) }}
+{{- $shortGrace = append $shortGrace (printf "%s (%s)" $name (toString $timeout | trim)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $shortGrace }}
+
+WARNING: Shutdown timeout reaches or exceeds {{ ternary "Kubernetes' default 30s pod grace period" (printf "the configured %ss pod grace period" $grace) (not $grace) }} for {{ join ", " $shortGrace }}.
+Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+{{- end }}
+
 {{- if not (or .Values.license.email .Values.license.file .Values.license.existingSecret) }}
 
 ⚠️  WARNING: No license configured!

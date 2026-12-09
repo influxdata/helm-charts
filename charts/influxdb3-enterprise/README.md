@@ -430,6 +430,10 @@ The chart passes `shutdown.timeout` to the server as written. With an explicit
 grace period, it compares humantime durations such as `90s`, `1h 30m`, and `1.5h`.
 Upper-case `M` means months.
 
+Helm notes warn when a component’s effective shutdown timeout reaches or exceeds
+Kubernetes’ default 30s pod grace period, or when a literal `extraEnv` override
+reaches or exceeds an explicitly configured grace period.
+
 `shutdown.timeout` is honoured on 3.9.12 and later 3.9 images and on 3.11+; no
 released 3.10.x has it, so there the variable is unknown and ignored, and the
 drain waits for every connection with no time limit.

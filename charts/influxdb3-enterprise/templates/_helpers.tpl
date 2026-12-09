@@ -936,6 +936,36 @@ dropped because the field is rendered unquoted and YAML reads 0031 as octal 25.
 {{- end -}}
 {{- end }}
 
+{{/* Return the shutdown duration in milliseconds, or an empty string if it cannot be parsed. */}}
+{{- define "influxdb3-enterprise.shutdownTimeoutMillis" -}}
+{{- $raw := . | toString | trim -}}
+{{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
+{{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
+{{- $number := "[0-9]{1,18}(\\.[0-9]{1,19})?" -}}
+{{- if eq $raw "0" -}}
+0
+{{- else if regexMatch (printf "^(%s *(%s) *)+$" $number $unit) $raw -}}
+{{- $drainMs := 0.0 -}}
+{{- range $part := regexFindAll (printf "%s *(%s)" $number $unit) $raw -1 -}}
+{{- $n := regexFind (printf "^%s" $number) $part | float64 -}}
+{{- $u := regexReplaceAll (printf "^%s *" $number) $part "" -}}
+{{- $mult := 31557600000 -}}
+{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $mult = 0.000001 -}}
+{{- else if has $u (list "usec" "us" "µs") -}}{{- $mult = 0.001 -}}
+{{- else if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
+{{- else if has $u (list "seconds" "second" "secs" "sec" "s") -}}{{- $mult = 1000 -}}
+{{- else if has $u (list "minutes" "minute" "mins" "min" "m") -}}{{- $mult = 60000 -}}
+{{- else if has $u (list "hours" "hour" "hrs" "hr" "h") -}}{{- $mult = 3600000 -}}
+{{- else if has $u (list "days" "day" "d") -}}{{- $mult = 86400000 -}}
+{{- else if has $u (list "weeks" "week" "wks" "wk" "w") -}}{{- $mult = 604800000 -}}
+{{- else if has $u (list "months" "month" "M") -}}{{- $mult = 2630016000 -}}
+{{- end -}}
+{{- $drainMs = addf $drainMs (mulf $n $mult) -}}
+{{- end -}}
+{{- $drainMs -}}
+{{- end -}}
+{{- end }}
+
 {{/*
 Reject a grace period that ends before the drain does.
 
@@ -956,35 +986,14 @@ shutdown before the drain starts.
 {{- $timeout := index $shutdown "timeout" -}}
 {{- if ne $timeout nil -}}
 {{- $raw := $timeout | toString | trim -}}
-{{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
-{{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
-{{- $number := "[0-9]{1,18}(\\.[0-9]{1,19})?" -}}
-{{- if eq $raw "0" -}}
-{{/* humantime's bare zero: no drain */}}
-{{- else if regexMatch (printf "^(%s *(%s) *)+$" $number $unit) $raw -}}
-{{- $drainMs := 0.0 -}}
-{{- range $part := regexFindAll (printf "%s *(%s)" $number $unit) $raw -1 -}}
-{{- $n := regexFind (printf "^%s" $number) $part | float64 -}}
-{{- $u := regexReplaceAll (printf "^%s *" $number) $part "" -}}
-{{- $mult := 31557600000 -}}
-{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $mult = 0.000001 -}}
-{{- else if has $u (list "usec" "us" "µs") -}}{{- $mult = 0.001 -}}
-{{- else if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
-{{- else if has $u (list "seconds" "second" "secs" "sec" "s") -}}{{- $mult = 1000 -}}
-{{- else if has $u (list "minutes" "minute" "mins" "min" "m") -}}{{- $mult = 60000 -}}
-{{- else if has $u (list "hours" "hour" "hrs" "hr" "h") -}}{{- $mult = 3600000 -}}
-{{- else if has $u (list "days" "day" "d") -}}{{- $mult = 86400000 -}}
-{{- else if has $u (list "weeks" "week" "wks" "wk" "w") -}}{{- $mult = 604800000 -}}
-{{- else if has $u (list "months" "month" "M") -}}{{- $mult = 2630016000 -}}
+{{- $duration := include "influxdb3-enterprise.shutdownTimeoutMillis" $raw -}}
+{{- if not $duration -}}
+{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
-{{- $drainMs = addf $drainMs (mulf $n $mult) -}}
-{{- end -}}
+{{- $drainMs := $duration | float64 -}}
 {{/* A zero timeout skips the drain, so there is nothing to outlast. */}}
 {{- if and (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than shutdown.timeout (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $raw) -}}
-{{- end -}}
-{{- else -}}
-{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
 {{- else if lt $graceMs 30000 -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is shorter than the server's default drain of 30s, so kubelet sends SIGKILL before the drain can finish. Raise it to at least 30, or set a shorter shutdown.timeout." $grace) -}}
