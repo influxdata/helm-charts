@@ -932,16 +932,9 @@ absent or null so the Kubernetes default of 30s still applies. Leading zeros are
 dropped because the field is rendered unquoted and YAML reads 0031 as octal 25.
 */}}
 {{- define "influxdb3-enterprise.terminationGracePeriodValue" -}}
-{{- $shutdown := .Values.shutdown | default dict -}}
-{{- if hasKey $shutdown "terminationGracePeriodSeconds" -}}
-{{- $v := get $shutdown "terminationGracePeriodSeconds" -}}
-{{- if not (kindIs "invalid" $v) -}}
-{{/* A values-file number is a float64, and toString prints 1000000 as 1e+06. */}}
-{{- if and (kindIs "float64" $v) (eq (floor $v) $v) -}}
-{{- $v = printf "%.0f" $v -}}
-{{- end -}}
-{{- regexReplaceAll "^0+([0-9])" ($v | toString | trim) "${1}" -}}
-{{- end -}}
+{{- $v := index (.Values.shutdown | default dict) "terminationGracePeriodSeconds" -}}
+{{- if ne $v nil -}}
+{{- regexReplaceAll "^0+([0-9])" (include "influxdb3-enterprise.plainInteger" $v | trim) "${1}" -}}
 {{- end -}}
 {{- end }}
 
@@ -957,15 +950,16 @@ the drain starts.
 */}}
 {{- define "influxdb3-enterprise.validateShutdownConfig" -}}
 {{- $shutdown := .Values.shutdown | default dict -}}
-{{- if and (hasKey $shutdown "terminationGracePeriodSeconds") (not (kindIs "invalid" (get $shutdown "terminationGracePeriodSeconds"))) -}}
+{{- if ne (index $shutdown "terminationGracePeriodSeconds") nil -}}
 {{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . -}}
 {{/* kubelet holds the grace period as nanoseconds in an int64, which ends near 9.2e9 seconds. */}}
 {{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds must be a whole number of seconds from 0 to 999999999, got %q." $grace) -}}
 {{- end -}}
 {{- $graceMs := mul ($grace | atoi) 1000 -}}
-{{- if and (hasKey $shutdown "timeout") (not (kindIs "invalid" (get $shutdown "timeout"))) -}}
-{{- $raw := get $shutdown "timeout" | toString | trim -}}
+{{- $timeout := index $shutdown "timeout" -}}
+{{- if ne $timeout nil -}}
+{{- $raw := $timeout | toString | trim -}}
 {{/* humantime 2.3.0's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
 {{- if eq $raw "0" -}}
