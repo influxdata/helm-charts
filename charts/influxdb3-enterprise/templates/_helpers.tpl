@@ -186,10 +186,7 @@ The recorded boundary is chart configuration history, not server state.
 {{- fail (printf "influxdata.com/upgrade-boundary-applied on ConfigMap %q must use X.Y form; got %q." $name $recorded) -}}
 {{- end -}}
 {{- $targetVersion := include "influxdb3-enterprise.targetProductVersion" . -}}
-{{- $requiresBoundary := true -}}
-{{- if $targetVersion -}}
-{{- $requiresBoundary = semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
-{{- end -}}
+{{- $requiresBoundary := semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
 {{- $alreadyApplied := false -}}
 {{- if $recorded -}}
 {{- $alreadyApplied = semverCompare (printf ">=%s" $boundaryVersion) (printf "%s.0" $recorded) -}}
@@ -606,7 +603,7 @@ PachaTree environment variables shared by storage roles.
 {{/* Return the enabled components whose endpoint is known to require credentials. */}}
 {{- define "influxdb3-enterprise.componentsRequiringEndpointAuth" -}}
 {{- $version := include "influxdb3-enterprise.targetProductVersion" .root -}}
-{{- if and $version (semverCompare ">=3.11.0" $version) -}}
+{{- if semverCompare ">=3.11.0" $version -}}
 {{- $auth := .root.Values.security.auth -}}
 {{- $global := .root.Values.extraEnv | default list -}}
 {{- $protected := list -}}
@@ -706,22 +703,31 @@ Effective image tag.
 {{- end }}
 
 {{/*
-Configured product version, when identifiable from the effective image tag.
-Unknown tags return no version; do not fall back to the chart's appVersion.
+Resolve the required product version from the image tag or image.productVersion.
+A suffix after -enterprise denotes a packaging revision of the official binary.
 */}}
 {{- define "influxdb3-enterprise.targetProductVersion" -}}
-{{- include "influxdb3-enterprise.imageTag" . | regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" | trimPrefix "v" -}}
-{{- end }}
-
-{{/*
-Return true only when the effective image tag clearly identifies 3.10+.
-Unknown tags fail closed by not receiving the catalog v3 marker.
-*/}}
-{{- define "influxdb3-enterprise.targetUsesCatalogV3" -}}
-{{- $version := include "influxdb3-enterprise.targetProductVersion" . -}}
-{{- if $version -}}
-{{- if semverCompare ">=3.10.0-0" $version -}}true{{- end -}}
+{{- $tag := include "influxdb3-enterprise.imageTag" . -}}
+{{- $releaseTag := regexReplaceAll `@sha256:[0-9a-f]{64}$` $tag "" -}}
+{{- $recognizedTag := $releaseTag | regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-enterprise(-[A-Za-z0-9._-]+)?$` -}}
+{{- $tagVersion := $recognizedTag | splitList "-enterprise" | first | trimPrefix "v" -}}
+{{- $declaredVersion := get .Values.image "productVersion" -}}
+{{- if kindIs "invalid" $declaredVersion -}}
+{{- $declaredVersion = "" -}}
 {{- end -}}
+{{- if not (kindIs "string" $declaredVersion) -}}
+{{- fail "image.productVersion must be a quoted string such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $declaredVersion (not (regexMatch `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` $declaredVersion)) -}}
+{{- fail "image.productVersion must be empty or use X.Y.Z form such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $tagVersion $declaredVersion (ne $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.productVersion %q does not match version %q from the effective image tag." $declaredVersion $tagVersion) -}}
+{{- end -}}
+{{- if not (or $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.tag %q does not identify an InfluxDB 3 Enterprise version. Set image.productVersion to the version in the image, such as \"3.12.3\"." $tag) -}}
+{{- end -}}
+{{- $tagVersion | default $declaredVersion -}}
 {{- end }}
 
 {{/*

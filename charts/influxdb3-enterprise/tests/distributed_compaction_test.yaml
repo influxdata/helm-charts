@@ -382,10 +382,11 @@ tests:
       - failedTemplate:
           errorMessage: "Compactor Pod name \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-compactor-1\" exceeds Kubernetes' 63-character hostname limit; use a shorter release name or fullnameOverride."
 
-  - it: rejects distributed dispatch on a pre-3.12 image even with one compactor
+  - it: rejects distributed dispatch on a declared pre-3.12 version even with one compactor
     template: templates/compactor-statefulset.yaml
     set:
-      image.tag: 3.11.8-enterprise
+      image.tag: custom-build
+      image.productVersion: "3.11.8"
       compactor.replicas: 1
       compactor.dispatchTarget: all
     asserts:

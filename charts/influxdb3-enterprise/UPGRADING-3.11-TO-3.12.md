@@ -86,18 +86,16 @@ the compactor. Process nodes may be upgraded separately, without changing their
 scheduling settings. A plain upgrade rolls all enabled modes concurrently.
 
 On the first upgrade, add `--set-string acknowledgeUpgrade=3.12`.
-The guard only reads the release's own ConfigMap in its namespace. For 3.12+
-or unknown target images, upgrade rendering requires that exact acknowledgement
-unless the annotation already records boundary `3.12` or a later boundary.
-Known targets below 3.12 do not require the new acknowledgement. Fresh
-installations also need none.
+The guard reads the release's own ConfigMap in its namespace. For 3.12+
+target images, upgrade rendering requires that exact acknowledgement unless
+the annotation already records boundary `3.12` or a later boundary. Targets
+below 3.12 and fresh installations are exempt.
 
 The chart emits
 `influxdata.com/upgrade-boundary-applied: "3.12"` for identifiable
 3.12+ target images. Patch releases retain the same boundary. An existing
-higher boundary is preserved, including during frozen or partial rollouts.
-Older and unknown targets keep an existing value; unknown tags never create
-or advance it, even when acknowledged.
+higher boundary is preserved when Helm reads the live ConfigMap, including
+during frozen or partial rollouts. Older targets keep an existing value.
 
 After the initial upgrade records the boundary, later server-connected partition
 releases may clear `acknowledgeUpgrade` to `""`, even while some pods
@@ -127,10 +125,15 @@ upgrade state and bypass both acknowledgement guards. Before syncing, operators
 must verify source versions, take the backup, configure sweep dry-run where
 applicable, and plan the staged rollout.
 
-The boundary is determined from the effective image tag, including overrides,
-rather than assuming the chart's `appVersion`. The annotation records applied
-chart configuration, not running binaries or a completed rollout. It is not
-evidence that the server has committed the catalog feature level.
+**Breaking change in chart 0.20.0.** Unrecognized tags now require
+`image.productVersion`, including previously accepted tags such as
+`3.12-enterprise` or `prod`. Set it to the version in the image before upgrading
+or syncing.
+
+The chart uses the [resolved product version](README.md#custom-image-tags) to
+determine the boundary. The annotation records applied chart configuration.
+Verify running binaries, rollout completion, and catalog commitment on the live
+cluster.
 
 ### Writes during mixed-version operation
 

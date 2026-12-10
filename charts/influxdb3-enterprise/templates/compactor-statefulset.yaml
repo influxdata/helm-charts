@@ -10,7 +10,7 @@
 {{- $internodeEnabled := has $dispatchTarget (list "all" "remote") }}
 {{- if or (gt $replicas 1) $internodeEnabled }}
 {{- $version := include "influxdb3-enterprise.targetProductVersion" . }}
-{{- if and $version (semverCompare "<3.12.0" $version) }}
+{{- if semverCompare "<3.12.0" $version }}
 {{- fail "Multiple compactors and distributed dispatch require InfluxDB 3 Enterprise 3.12 or later." }}
 {{- end }}
 {{- end }}

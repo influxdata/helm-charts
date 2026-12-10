@@ -18,15 +18,14 @@
 {{- $existing := lookup "v1" "ConfigMap" .Release.Namespace (include "influxdb3-enterprise.configMapName" .) | default dict }}
 {{- $recordedFormat := dig "metadata" "annotations" "influxdata.com/catalog-format" "" $existing }}
 {{- $targetVersion := include "influxdb3-enterprise.targetProductVersion" . }}
-{{- $catalogV3 := or (eq (include "influxdb3-enterprise.targetUsesCatalogV3" .) "true") (eq $recordedFormat "v3") }}
+{{- $targetUsesCatalogV3 := semverCompare ">=3.10.0-0" $targetVersion }}
+{{- $catalogV3 := or $targetUsesCatalogV3 (eq $recordedFormat "v3") }}
 {{- $boundary := include "influxdb3-enterprise.upgradeBoundary" . }}
 {{- $boundaryVersion := printf "%s.0" $boundary }}
 {{- $upgradeBoundaryApplied := dig "metadata" "annotations" "influxdata.com/upgrade-boundary-applied" "" $existing }}
-{{- if $targetVersion }}
 {{- if semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion }}
 {{- if or (not $upgradeBoundaryApplied) (semverCompare (printf "<%s" $boundaryVersion) (printf "%s.0" $upgradeBoundaryApplied)) }}
 {{- $upgradeBoundaryApplied = $boundary }}
-{{- end }}
 {{- end }}
 {{- end }}
 {{- $upgradePachaTree := eq (toString (get .Values "acknowledgePachaTreeMigration")) "true" }}

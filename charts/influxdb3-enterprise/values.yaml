@@ -12,6 +12,8 @@ image:
   repository: influxdb
   # Optional explicit tag override. If empty, defaults to "<appVersion>-enterprise".
   tag: ""
+  # Required product version when the tag does not identify a full Enterprise release.
+  # productVersion: "3.12.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

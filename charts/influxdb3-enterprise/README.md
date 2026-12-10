@@ -916,6 +916,21 @@ claim requires recreating the StatefulSet. Plan any plugin data migration separa
 
 ## Upgrading
 
+### Custom image tags
+
+**Breaking change in chart 0.20.0.** The chart now requires a target product
+version. It recognizes full release tags such as `3.12.3-enterprise`. For a custom
+image containing the official binary, append a packaging suffix such as
+`3.12.3-enterprise-acme-r2`. The chart uses `3.12.3` as the product version. Both
+forms support SHA-256 digest pins.
+
+For any other tag, set `image.productVersion` to the version in the image (for
+example, `"3.12.3"`) before installing, upgrading, or syncing with Argo CD.
+An unresolved version stops rendering before any changes are applied.
+
+Update the declared version whenever the image version changes. When switching
+to a recognized tag, clear the value or make it match the release version.
+
 ### Upgrade from InfluxDB 3.11
 
 Chart 0.16.0 defaults to InfluxDB 3 Enterprise 3.12.1. Existing clusters must
@@ -935,15 +950,15 @@ Use `acknowledgeUpgrade: "3.12"` for the first 3.12 upgrade.
 The ConfigMap records
 `influxdata.com/upgrade-boundary-applied: "3.12"` for identifiable
 3.12+ targets. This identifies the 3.12 upgrade boundary and remains `3.12`
-for every 3.12.x image. The recorded boundary only moves forward; older and
-unknown image tags preserve an existing value, and unknown tags never create
-one. It records applied chart configuration, not backup completion, running
-binaries, or catalog commitment. Future automatic compatibility transitions
+for every 3.12.x image. When Helm can read the live ConfigMap, the recorded
+boundary only moves forward and older targets preserve it. Template-only tools
+render the markers from the target version. Verify backup completion, running
+binaries, and catalog commitment separately. Future automatic transitions
 use the same value key and annotation with a new boundary; an acknowledgement
 of an earlier boundary does not approve a later one.
 
-An upgrade to a known target below the boundary needs no new acknowledgement.
-Upgrades to 3.12+ or unknown targets require the exact boundary string unless
+An upgrade to a target below the boundary needs no new acknowledgement.
+Upgrades to 3.12+ require the exact boundary string unless
 the release's own ConfigMap already records that boundary or a later one.
 The existing catalog-v3 and PachaTree migration controls remain independent.
 
@@ -1446,6 +1461,7 @@ ingester:
 | `image.registry` | Image registry | `docker.io` |
 | `image.repository` | Image repository | `influxdb` |
 | `image.tag` | Image tag override (defaults to `<appVersion>-enterprise` when empty) | `""` |
+| `image.productVersion` | `X.Y.Z` product version, required for [unrecognized tags](#custom-image-tags) | not set |
 | `license.type` | trial or commercial | `trial` |
 | `license.email` | Email for trial licenses | `""` |
 | `license.file` | License file content (use `--set-file license.file=/path/to/file`) | `""` |
@@ -1554,7 +1570,8 @@ rules only when `compactor.dispatchTarget` is `all` or `remote`. Change
 With `networkPolicy.enabled=true`, keep `networkPolicy.ingress.fromComponents=true`
 or supply equivalent peer ingress rules. Use `compactor.dispatchTarget` to set
 placement rather than overriding its environment variable in `extraEnv`.
-Custom image tags cannot be version-checked; verify they run 3.12+ yourself.
+For a [custom image tag](#custom-image-tags), set `image.productVersion` so the
+chart can check the 3.12 requirement.
 
 See [Internode security](#internode-security) for JWT and mutual TLS configuration.
 
