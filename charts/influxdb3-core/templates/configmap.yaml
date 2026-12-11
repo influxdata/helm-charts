@@ -3,7 +3,7 @@
 {{- $recorded := dig "metadata" "annotations" "influxdata.com/upgrade-boundary-applied" "" $existing }}
 {{- $target := include "influxdb3-core.targetProductVersion" . }}
 {{- $boundary := include "influxdb3-core.upgradeBoundary" . }}
-{{- if and $target (semverCompare (printf ">=%s.0-0" $boundary) $target) }}
+{{- if semverCompare (printf ">=%s.0-0" $boundary) $target }}
 {{- if or (not $recorded) (semverCompare (printf "<%s.0" $boundary) (printf "%s.0" $recorded)) }}
 {{- $recorded = $boundary }}
 {{- end }}

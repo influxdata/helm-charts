@@ -97,15 +97,17 @@ tests:
         - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
     asserts:
       - notFailedTemplate: {}
-  - it: defers checks for conflicting auth flags on a custom image tag
+  - it: uses the canonical auth flag when a custom image declares a 3.12 product version
     set:
       image.tag: 3.12.3-custom-build
+      image.productVersion: "3.12.3"
       security.auth.disableAuthz: []
       extraEnv:
         - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
         - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
     asserts:
-      - notFailedTemplate: {}
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
   - it: omits token mounts by default
     template: templates/statefulset.yaml
     asserts:

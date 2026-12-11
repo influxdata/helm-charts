@@ -107,7 +107,6 @@ Validate chart configuration
 {{- fail (printf "Invalid security.auth.disableAuthz endpoint: %s. Must be one of: health, ping, metrics, ready, pprof." .) }}
 {{- end }}
 {{- end }}
-{{- $checkAuth := not .Values.security.auth.disabled -}}
 {{- $authFlagChecks := dict -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- $exemptionsKnown := true -}}
@@ -117,8 +116,6 @@ Validate chart configuration
 {{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
 {{- $literalFalse := and (not .valueFrom) (eq (get . "value" | toString) "false") -}}
 {{- $_ := set $authFlagChecks .name $literalFalse -}}
-{{- /* For unknown tags, keep the check only if auth is already enabled and every override is false. */ -}}
-{{- $checkAuth = and $checkAuth $literalFalse -}}
 {{- else if eq .name "INFLUXDB3_DISABLE_AUTHZ" -}}
 {{- $value := get . "value" | toString -}}
 {{- $exemptionsKnown = and $exemptionsKnown (not .valueFrom) (not (contains "$(" $value)) -}}
@@ -133,11 +130,9 @@ Validate chart configuration
 {{- end -}}
 {{- end -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
-{{- if $version -}}
-{{- $checkAuth = dig "INFLUXDB3_START_WITHOUT_AUTH" (not .Values.security.auth.disabled) $authFlagChecks -}}
+{{- $checkAuth := dig "INFLUXDB3_START_WITHOUT_AUTH" (not .Values.security.auth.disabled) $authFlagChecks -}}
 {{- if semverCompare ">=3.11.0" $version -}}
 {{- $checkAuth = dig "INFLUXDB3_WITHOUT_AUTH" $checkAuth $authFlagChecks -}}
-{{- end -}}
 {{- end -}}
 {{- $checkAuth = and $checkAuth $exemptionsKnown -}}
 {{- if and $checkAuth .Values.probes.enabled (not (has "health" $exemptions)) }}
@@ -146,7 +141,7 @@ Validate chart configuration
 {{- if and $checkAuth .Values.serviceMonitor.enabled (not (has "metrics" $exemptions)) }}
 {{- fail "serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
-{{- if and (eq $type "file") $hasLegacyDataDir (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- if and (eq $type "file") $hasLegacyDataDir (semverCompare ">=3.11.0" $version) -}}
 {{- range $source := $dataDirValueFrom -}}
 {{- if and $source $source.optional -}}
 {{- fail "objectStorage.type=file cannot combine INFLUXDB3_DB_DIR with an optional INFLUXDB3_DATA_DIR reference in extraEnv. Make INFLUXDB3_DATA_DIR required, or remove it to keep INFLUXDB3_DB_DIR in effect." -}}
@@ -374,9 +369,9 @@ Probe configuration
 {{- $timeoutKey := "shutdown.timeout" -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
 {{- range .Values.extraEnv -}}
-{{- if and (eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT") (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- if and (eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT") (semverCompare ">=3.11.0" $version) -}}
 {{- $timeoutKey = .name -}}
-{{- $timeout = ternary (get . "value" | toString) "" (and (ne $version "") (not .valueFrom)) -}}
+{{- $timeout = ternary (get . "value" | toString) "" (not .valueFrom) -}}
 {{- end -}}
 {{- end -}}
 {{- if not (kindIs "invalid" $timeout) -}}
@@ -446,10 +441,7 @@ Probe configuration
 {{- fail (printf "influxdata.com/upgrade-boundary-applied on ConfigMap %q must use X.Y form; got %q." $name $recorded) -}}
 {{- end -}}
 {{- $targetVersion := include "influxdb3-core.targetProductVersion" . -}}
-{{- $requiresBoundary := true -}}
-{{- if $targetVersion -}}
-{{- $requiresBoundary = semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
-{{- end -}}
+{{- $requiresBoundary := semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
 {{- $alreadyApplied := false -}}
 {{- if $recorded -}}
 {{- $alreadyApplied = semverCompare (printf ">=%s" $boundaryVersion) (printf "%s.0" $recorded) -}}
@@ -459,12 +451,36 @@ Probe configuration
 {{- end -}}
 {{- end }}
 
+{{/*
+Resolve the required product version from the image tag or image.productVersion.
+A suffix after -core denotes a packaging revision of the official binary.
+*/}}
 {{- define "influxdb3-core.targetProductVersion" -}}
-{{- include "influxdb3-core.imageTag" . | regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+-core$" | trimPrefix "v" | trimSuffix "-core" -}}
+{{- $tag := include "influxdb3-core.imageTag" . -}}
+{{- $releaseTag := regexReplaceAll `@sha256:[0-9a-f]{64}$` $tag "" -}}
+{{- $recognizedTag := $releaseTag | regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-core(-[A-Za-z0-9._-]+)?$` -}}
+{{- $tagVersion := $recognizedTag | splitList "-core" | first | trimPrefix "v" -}}
+{{- $declaredVersion := get .Values.image "productVersion" -}}
+{{- if kindIs "invalid" $declaredVersion -}}
+{{- $declaredVersion = "" -}}
+{{- end -}}
+{{- if not (kindIs "string" $declaredVersion) -}}
+{{- fail "image.productVersion must be a quoted string such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $declaredVersion (not (regexMatch `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` $declaredVersion)) -}}
+{{- fail "image.productVersion must be empty or use X.Y.Z form such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $tagVersion $declaredVersion (ne $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.productVersion %q does not match version %q from the effective image tag." $declaredVersion $tagVersion) -}}
+{{- end -}}
+{{- if not (or $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.tag %q does not identify an InfluxDB 3 Core version. Set image.productVersion to the version in the image, such as \"3.12.3\"." $tag) -}}
+{{- end -}}
+{{- $tagVersion | default $declaredVersion -}}
 {{- end }}
 
 {{/*
-Effective image version. Custom tags do not imply the chart's appVersion.
+Effective image tag.
 */}}
 {{- define "influxdb3-core.imageTag" -}}
 {{- .Values.image.tag | default (printf "%s-core" .Chart.AppVersion) -}}
