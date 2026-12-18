@@ -392,17 +392,24 @@ Probe configuration
 {{- $timeoutKey := "shutdown.timeout" -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
 {{- $timeoutUnset := false -}}
+{{- $unsetVarsKnown := true -}}
 {{- if semverCompare ">=3.11.0" $version -}}
 {{- range .Values.extraEnv -}}
 {{- if eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT" -}}
 {{- $timeoutKey = .name -}}
 {{- $timeout = ternary (get . "value" | toString) "" (not .valueFrom) -}}
 {{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
-{{- $timeoutUnset = has "INFLUXDB3_SHUTDOWN_TIMEOUT" (regexFindAll `\S+` (get . "value" | toString) -1) -}}
+{{- $unsetVars := get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
+{{- $timeoutUnset = has "INFLUXDB3_SHUTDOWN_TIMEOUT" (regexFindAll `\S+` $unsetVars -1) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- if and (not $timeoutUnset) (not (kindIs "invalid" $timeout)) -}}
+{{- if and (not $unsetVarsKnown) (not $timeoutUnset) (ne $timeout nil) -}}
+{{- if and $hasGrace (lt $graceMs 30000) -}}
+INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout, exceeding the configured {{ $grace }}s grace period.
+{{- end -}}
+{{- else if and (not $timeoutUnset) (ne $timeout nil) -}}
 {{- $raw := $timeout | toString | trim -}}
 {{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
