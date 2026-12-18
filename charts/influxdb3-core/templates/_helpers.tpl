@@ -113,6 +113,7 @@ Validate chart configuration
 {{- end }}
 {{- $authFlagChecks := dict -}}
 {{- $unsetVars := "" -}}
+{{- $unsetVarsKnown := true -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- $exemptionsKnown := true -}}
 {{- $hasLegacyDataDir := false -}}
@@ -130,6 +131,7 @@ Validate chart configuration
 {{- end -}}
 {{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
 {{- $unsetVars = get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
 {{- else if eq .name "INFLUXDB3_DB_DIR" -}}
 {{- $hasLegacyDataDir = true -}}
 {{- else if eq .name "INFLUXDB3_DATA_DIR" -}}
@@ -155,7 +157,7 @@ Validate chart configuration
 {{- if semverCompare ">=3.11.0" $version -}}
 {{- $checkAuth = dig "INFLUXDB3_WITHOUT_AUTH" $checkAuth $authFlagChecks -}}
 {{- end -}}
-{{- $checkAuth = and $checkAuth $exemptionsKnown -}}
+{{- $checkAuth = and $checkAuth $exemptionsKnown $unsetVarsKnown -}}
 {{- if and $checkAuth .Values.probes.enabled (not (has "health" $exemptions)) }}
 {{- fail "probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
