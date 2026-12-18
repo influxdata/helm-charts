@@ -91,6 +91,10 @@ TLS secret name
 {{- default (printf "%s-tls" (include "influxdb3-core.fullname" .)) .Values.security.tls.existingSecret }}
 {{- end }}
 
+{{- define "influxdb3-core.loopbackBindPattern" -}}
+^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$
+{{- end }}
+
 {{/*
 Validate chart configuration
 */}}
@@ -194,7 +198,7 @@ Validate chart configuration
 {{- fail "security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false)." -}}
 {{- end -}}
 {{- $bind := get $recovery "httpBind" -}}
-{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) -}}
+{{- $loopback := regexMatch (include "influxdb3-core.loopbackBindPattern" .) (toString $bind) -}}
 {{- if and $bind (not $loopback) (not $allowNonLoopback) -}}
 {{- fail "Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery." -}}
 {{- end -}}

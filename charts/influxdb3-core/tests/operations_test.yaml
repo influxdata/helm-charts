@@ -165,6 +165,25 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery.
+  - it: warns about a non-loopback recovery bind in extraEnv
+    template: templates/NOTES.txt
+    set:
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR'
+  - it: omits the warning when the extraEnv recovery bind is acknowledged
+    template: templates/NOTES.txt
+    set:
+      security.auth.adminToken.recovery.allowNonLoopback: true
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR'
   - it: rejects a quoted non-loopback recovery opt-in
     set:
       security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
