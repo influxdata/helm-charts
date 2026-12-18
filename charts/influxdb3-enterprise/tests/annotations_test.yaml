@@ -13,6 +13,8 @@ tests:
       - templates/processor-statefulset.yaml
       - templates/webui-statefulset.yaml
     values: [values/numeric-annotations.yaml]
+    set:
+      ingester.podAnnotations.optional: null
     asserts:
       - equal:
           path: spec.template.metadata.annotations["prometheus.io/port"]
@@ -20,6 +22,10 @@ tests:
       - equal:
           path: spec.template.metadata.annotations["prometheus.io/scrape"]
           value: "true"
+      - equal:
+          path: spec.template.metadata.annotations.optional
+          value: ""
+        template: templates/ingester-statefulset.yaml
 
   - it: writes large numbers in full
     template: templates/ingester-statefulset.yaml

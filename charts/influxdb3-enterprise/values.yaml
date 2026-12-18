@@ -12,6 +12,8 @@ image:
   repository: influxdb
   # Optional explicit tag override. If empty, defaults to "<appVersion>-enterprise".
   tag: ""
+  # Required product version when the tag does not identify a full Enterprise release.
+  # productVersion: "3.12.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -799,7 +801,8 @@ security:
       file: ""
       # Admin token recovery configuration
       # recovery:
-      #   httpBind: "127.0.0.1:8182"     # Recovery bind address when enabled (doc default)
+      #   httpBind: "127.0.0.1:8182"  # Omit to keep recovery disabled.
+      #   allowNonLoopback: false     # Set to true to acknowledge a non-loopback bind.
     # Existing secret containing offline permission tokens JSON.
     # Secret must contain key: permission-tokens.json
     # Set only one of permissionTokens.existingSecret or permissionTokens.file.

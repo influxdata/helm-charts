@@ -1,0 +1,103 @@
+suite: endpoint authentication
+release:
+  name: t
+  namespace: default
+tests:
+  - it: rejects a protected probe only on the component whose canonical flag enables auth
+    set:
+      security.auth.disableAuthz: ["metrics"]
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+      ingester.extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
+
+  - it: keeps probes when the ConfigMap's canonical flag disables auth
+    template: templates/ingester-statefulset.yaml
+    set:
+      security.auth.disabled: true
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "false"}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /health
+
+  - it: rejects a protected probe on the Web UI component
+    set:
+      webui.enabled: true
+      webui.sessionSecret.existingSecret: ui-session
+      webui.extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "metrics"}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for webui. Check security.auth.disableAuthz and extraEnv auth overrides.
+
+  - it: rejects a protected probe when the component unsets the health exemption
+    set:
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
+
+  - it: falls back to the deprecated auth flag when the canonical flag is unset
+    set:
+      security.auth.disabled: true
+      security.auth.disableAuthz: []
+      ingester.extraEnv:
+        - name: INFLUXDB3_START_WITHOUT_AUTH
+          value: "false"
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_WITHOUT_AUTH"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
+
+  - it: defers probe checks when the unset list contains environment references
+    template: templates/configmap.yaml
+    set:
+      ingester.extraEnv:
+        - {name: REMOVE, value: INFLUXDB3_WITHOUT_AUTH}
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ $(REMOVE)"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: defers metrics checks when the unset list comes from valueFrom
+    template: templates/NOTES.txt
+    set:
+      serviceMonitor.enabled: true
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          valueFrom:
+            configMapKeyRef: {name: auth-settings, key: unset}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: ServiceMonitor scrapes /metrics without credentials, but authentication is required for querier, compactor\.'
+
+  - it: warns only for known protected metrics endpoints and still renders the monitors
+    templates:
+      - templates/servicemonitor.yaml
+      - templates/NOTES.txt
+    set:
+      serviceMonitor.enabled: true
+      ingester.extraEnv:
+        - {name: INFLUXDB3_DISABLE_AUTHZ, value: "health, metrics"}
+      querier.extraEnv:
+        - name: INFLUXDB3_DISABLE_AUTHZ
+          valueFrom:
+            configMapKeyRef: {name: auth-settings, key: exemptions}
+    asserts:
+      - hasDocuments:
+          count: 3
+        template: templates/servicemonitor.yaml
+      - matchRegexRaw:
+          pattern: 'WARNING: ServiceMonitor scrapes /metrics without credentials, but authentication is required for compactor\.'
+        template: templates/NOTES.txt

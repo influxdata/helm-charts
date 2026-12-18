@@ -160,8 +160,7 @@ Notes:
 - The chart mounts it at `/etc/influxdb/admin-token/admin-token.json`.
 - `security.auth.adminToken.existingSecret` and `security.auth.adminToken.file` are mutually exclusive.
 - If using `security.auth.adminToken.file`, ensure that path exists inside the container (for example via `extraVolumes`/`extraVolumeMounts`).
-- `security.auth.adminToken.recovery.httpBind` enables an unauthenticated recovery endpoint. Use only when necessary and keep it accessible only from trusted networks.
-- See: https://docs.influxdata.com/influxdb3/enterprise/reference/config-options/#admin-token-recovery-http-bind
+- See the [admin token recovery documentation](https://docs.influxdata.com/influxdb3/enterprise/reference/config-options/#admin-token-recovery-http-bind) for recovery instructions.
 
 ### Preconfigured Permission Tokens
 
@@ -427,12 +426,13 @@ grace period of `0` passes the check, but Kubernetes discourages a grace period
 of `0` for StatefulSet pods - the replacement can start under the same identity
 while the old pod is still running and writing.
 
-`shutdown.timeout` is passed to the server as written, and without a grace
-period the chart never rejects it. With one, the chart has to read the timeout to
-compare them, so it must be in humantime's whole units, abbreviated or spelled
-out, from nanoseconds to years - `90s`, `1h 30m`, `2 minutes`, `1d`. Upper-case
-`M` means months to the server, not minutes. A fraction such as `1.5h` is
-rejected there; write `90m`.
+The chart passes `shutdown.timeout` to the server as written. With an explicit
+grace period, it compares humantime durations such as `90s`, `1h 30m`, and `1.5h`.
+Upper-case `M` means months.
+
+Helm notes warn when a component’s effective shutdown timeout reaches or exceeds
+Kubernetes’ default 30s pod grace period, or when a literal `extraEnv` override
+reaches or exceeds an explicitly configured grace period.
 
 `shutdown.timeout` is honoured on 3.9.12 and later 3.9 images and on 3.11+; no
 released 3.10.x has it, so there the variable is unknown and ignored, and the
@@ -604,6 +604,7 @@ extraEnv:
 ```
 
 Use component-specific `extraEnv` to target only one component. Component-specific entries override top-level `extraEnv` entries with the same `name`.
+The chart renders literal numbers and booleans in `extraEnv.value` as strings.
 
 ```yaml
 ingester:
@@ -791,11 +792,10 @@ security:
     disableAuthz: ["health", "metrics"]
 ```
 
-The ServiceMonitors send no authentication credentials. By default, `/metrics`
-requires authentication and these scrapes receive HTTP 401. This example allows
-unauthenticated metrics access on all components while retaining the health
-exemption needed by Kubernetes probes. Restrict metrics access through private
-networking or NetworkPolicies.
+The ServiceMonitors send no authentication credentials. Helm notes warn when a
+component requires credentials for `/metrics`. This example allows unauthenticated
+metrics access while retaining the `/health` exemption needed by Kubernetes probes.
+Restrict metrics access through private networking or NetworkPolicies.
 
 **InfluxDB 3.11 removed the `db` label from several metrics**, so dashboards and
 alerts that group or filter by it break on upgrade and silently return no
@@ -916,15 +916,30 @@ claim requires recreating the StatefulSet. Plan any plugin data migration separa
 
 ## Upgrading
 
+### Custom image tags
+
+**Breaking change in chart 0.20.0.** The chart now requires a target product
+version. It recognizes full release tags such as `3.12.3-enterprise`. For a custom
+image containing the official binary, append a packaging suffix such as
+`3.12.3-enterprise-acme-r2`. The chart uses `3.12.3` as the product version. Both
+forms support SHA-256 digest pins.
+
+For any other tag, set `image.productVersion` to the version in the image (for
+example, `"3.12.3"`) before installing, upgrading, or syncing with Argo CD.
+An unresolved version stops rendering before any changes are applied.
+
+Update the declared version whenever the image version changes. When switching
+to a recognized tag, clear the value or make it match the release version.
+
 ### Upgrade from InfluxDB 3.11
 
-Chart 0.16.0 defaults to InfluxDB 3 Enterprise 3.12.1. Existing clusters must
-run InfluxDB 3.11.3 or later on every node before upgrading. During a
-server-connected upgrade, the chart rejects a release whose ingester StatefulSet
-is configured for a recognizable version below 3.11.3. Missing StatefulSets,
-custom tags, image digests, and running pod versions cannot be verified, so
-verify every node and upgrade older clusters through chart 0.15.0 first. Remove
-a retained `image.tag` override or set it to `3.12.1-enterprise`.
+Existing clusters must run InfluxDB 3.11.3 or later on every node before
+upgrading. During a server-connected upgrade, the chart rejects a release
+whose ingester StatefulSet is configured for a recognizable version below
+3.11.3. Missing StatefulSets, custom tags, image digests, and running pod
+versions cannot be verified, so verify every node and upgrade older clusters
+through chart 0.15.0 first. Remove a retained `image.tag` override or update
+it to the target image tag.
 
 Follow [UPGRADING-3.11-TO-3.12.md](UPGRADING-3.11-TO-3.12.md) for backups,
 `acknowledgeUpgrade`, the ordered rollout, sweep dry-run, and rollback.
@@ -935,15 +950,15 @@ Use `acknowledgeUpgrade: "3.12"` for the first 3.12 upgrade.
 The ConfigMap records
 `influxdata.com/upgrade-boundary-applied: "3.12"` for identifiable
 3.12+ targets. This identifies the 3.12 upgrade boundary and remains `3.12`
-for every 3.12.x image. The recorded boundary only moves forward; older and
-unknown image tags preserve an existing value, and unknown tags never create
-one. It records applied chart configuration, not backup completion, running
-binaries, or catalog commitment. Future automatic compatibility transitions
+for every 3.12.x image. When Helm can read the live ConfigMap, the recorded
+boundary only moves forward and older targets preserve it. Template-only tools
+render the markers from the target version. Verify backup completion, running
+binaries, and catalog commitment separately. Future automatic transitions
 use the same value key and annotation with a new boundary; an acknowledgement
 of an earlier boundary does not approve a later one.
 
-An upgrade to a known target below the boundary needs no new acknowledgement.
-Upgrades to 3.12+ or unknown targets require the exact boundary string unless
+An upgrade to a target below the boundary needs no new acknowledgement.
+Upgrades to 3.12+ require the exact boundary string unless
 the release's own ConfigMap already records that boundary or a later one.
 The existing catalog-v3 and PachaTree migration controls remain independent.
 
@@ -1446,6 +1461,7 @@ ingester:
 | `image.registry` | Image registry | `docker.io` |
 | `image.repository` | Image repository | `influxdb` |
 | `image.tag` | Image tag override (defaults to `<appVersion>-enterprise` when empty) | `""` |
+| `image.productVersion` | `X.Y.Z` product version, required for [unrecognized tags](#custom-image-tags) | not set |
 | `license.type` | trial or commercial | `trial` |
 | `license.email` | Email for trial licenses | `""` |
 | `license.file` | License file content (use `--set-file license.file=/path/to/file`) | `""` |
@@ -1462,6 +1478,7 @@ ingester:
 | `security.auth.permissionTokens.existingSecret` | Secret with offline permission tokens key `permission-tokens.json` | `""` |
 | `security.auth.permissionTokens.file` | Path to offline permission tokens file; mutually exclusive with `security.auth.permissionTokens.existingSecret` | `""` |
 | `security.auth.adminToken.recovery.httpBind` | Bind address for admin token recovery endpoint (`INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR`) | `""` |
+| `security.auth.adminToken.recovery.allowNonLoopback` | Acknowledge a non-loopback recovery bind and suppress its Helm warning | `false` |
 | `serviceAccount.automountServiceAccountToken` | Configure automatic mounting of the Kubernetes service account token in component pods and the created ServiceAccount | `not set` |
 | `extraEnv` | Extra environment variables applied to all components | `[]` |
 | `caching.fileCacheSize` | Parquet file cache size, counted against every component's budget | not set (server default) |
@@ -1553,7 +1570,8 @@ rules only when `compactor.dispatchTarget` is `all` or `remote`. Change
 With `networkPolicy.enabled=true`, keep `networkPolicy.ingress.fromComponents=true`
 or supply equivalent peer ingress rules. Use `compactor.dispatchTarget` to set
 placement rather than overriding its environment variable in `extraEnv`.
-Custom image tags cannot be version-checked; verify they run 3.12+ yourself.
+For a [custom image tag](#custom-image-tags), set `image.productVersion` so the
+chart can check the 3.12 requirement.
 
 See [Internode security](#internode-security) for JWT and mutual TLS configuration.
 

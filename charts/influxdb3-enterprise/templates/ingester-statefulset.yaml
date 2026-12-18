@@ -53,9 +53,8 @@ spec:
       {{- if .Values.ingester.priorityClassName }}
       priorityClassName: {{ .Values.ingester.priorityClassName }}
       {{- end }}
-      {{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . }}
-      {{- if $grace }}
-      terminationGracePeriodSeconds: {{ $grace }}
+      {{- with include "influxdb3-enterprise.terminationGracePeriodValue" . }}
+      terminationGracePeriodSeconds: {{ . }}
       {{- end }}
       securityContext:
         {{- toYaml .Values.ingester.podSecurityContext | nindent 8 }}

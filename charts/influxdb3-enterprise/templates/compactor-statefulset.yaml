@@ -10,7 +10,7 @@
 {{- $internodeEnabled := has $dispatchTarget (list "all" "remote") }}
 {{- if or (gt $replicas 1) $internodeEnabled }}
 {{- $version := include "influxdb3-enterprise.targetProductVersion" . }}
-{{- if and $version (semverCompare "<3.12.0" $version) }}
+{{- if semverCompare "<3.12.0" $version }}
 {{- fail "Multiple compactors and distributed dispatch require InfluxDB 3 Enterprise 3.12 or later." }}
 {{- end }}
 {{- end }}
@@ -66,9 +66,8 @@ spec:
       {{- if .Values.compactor.priorityClassName }}
       priorityClassName: {{ .Values.compactor.priorityClassName }}
       {{- end }}
-      {{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . }}
-      {{- if $grace }}
-      terminationGracePeriodSeconds: {{ $grace }}
+      {{- with include "influxdb3-enterprise.terminationGracePeriodValue" . }}
+      terminationGracePeriodSeconds: {{ . }}
       {{- end }}
       securityContext:
         {{- toYaml .Values.compactor.podSecurityContext | nindent 8 }}

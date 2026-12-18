@@ -29,6 +29,8 @@ Preconfigured admin token:
   Token file path: /etc/influxdb/admin-token/admin-token.json
 {{- end }}
 
+{{- $recovery := get $adminToken "recovery" | default dict }}
+
 {{- /* Calculate total resource requests */ -}}
 {{- $totalCpuMillis := 0 }}
 {{- $totalMemoryGi := 0 }}
@@ -160,6 +162,79 @@ WARNING: objectStorage.cacheEndpoint is deprecated and has no effect with Influx
 {{- if get $compaction "maxNumFilesPerPlan" }}
 
 WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by InfluxDB 3.12+. Remove it from your values before a future chart release.
+{{- end }}
+
+{{- $shutdown := .Values.shutdown | default dict }}
+{{- $configuredTimeout := index $shutdown "timeout" }}
+{{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . }}
+{{- $graceMs := mul (atoi (default "30" $grace)) 1000 | float64 }}
+{{- $globalExtraEnv := .Values.extraEnv | default list }}
+{{- $shortGrace := list }}
+{{- $uncertainGrace := list }}
+{{- $nonLoopback := list }}
+{{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" }}
+{{- $component := get $.Values $name | default dict }}
+{{- if $component.enabled }}
+{{- $bind := get $recovery "httpBind" }}
+{{- $unsetVars := list }}
+{{- $unsetVarsKnown := true }}
+{{- $timeout := $configuredTimeout }}
+{{- $fromExtraEnv := false }}
+{{- range $env := concat $globalExtraEnv ($component.extraEnv | default list) }}
+{{- if eq $env.name "INFLUXDB3_SHUTDOWN_TIMEOUT" }}
+{{- $timeout = ternary (get $env "value") "" (not $env.valueFrom) }}
+{{- $fromExtraEnv = true }}
+{{- else if eq $env.name "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" }}
+{{- $bind = ternary (get $env "value") "" (not $env.valueFrom) }}
+{{- else if eq $env.name "INFLUXDB3_UNSET_VARS" }}
+{{- $value := get $env "value" | toString }}
+{{- $unsetVarsKnown = and (not $env.valueFrom) (not (contains "$(" $value)) }}
+{{- $unsetVars = regexFindAll `\S+` $value -1 }}
+{{- end }}
+{{- end }}
+{{- $bindUnset := has "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" $unsetVars }}
+{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) }}
+{{- if and $bind (not $bindUnset) (not $loopback) (not (get $recovery "allowNonLoopback")) }}
+{{- $nonLoopback = append $nonLoopback $name }}
+{{- end }}
+{{- if and (ne $timeout nil) (has "INFLUXDB3_SHUTDOWN_TIMEOUT" $unsetVars) }}
+{{- if lt $graceMs 30000.0 }}
+{{- $shortGrace = append $shortGrace (printf "%s (30s)" $name) }}
+{{- end }}
+{{- else if and (ne $timeout nil) (not $unsetVarsKnown) }}
+{{- if lt $graceMs 30000.0 }}
+{{- $uncertainGrace = append $uncertainGrace $name }}
+{{- end }}
+{{- else }}
+{{- $drainMs := include "influxdb3-enterprise.shutdownTimeoutMillis" $timeout | float64 }}
+{{- if and (or (not $grace) $fromExtraEnv) (gt $drainMs 0.0) (ge $drainMs $graceMs) }}
+{{- $shortGrace = append $shortGrace (printf "%s (%s)" $name (toString $timeout | trim)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $nonLoopback }}
+
+WARNING: Non-loopback admin token recovery bind enables an unauthenticated endpoint for {{ join ", " $nonLoopback }}.
+Check security.auth.adminToken.recovery.httpBind and INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR in extraEnv.
+Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopback=true to acknowledge the bind.
+{{- end }}
+{{- if $shortGrace }}
+
+WARNING: Shutdown timeout reaches or exceeds {{ ternary "Kubernetes' default 30s pod grace period" (printf "the configured %ss pod grace period" $grace) (not $grace) }} for {{ join ", " $shortGrace }}.
+Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+{{- end }}
+{{- if $uncertainGrace }}
+
+WARNING: INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout, exceeding the configured {{ $grace }}s grace period for {{ join ", " $uncertainGrace }}.
+{{- end }}
+
+{{- if .Values.serviceMonitor.enabled }}
+{{- with include "influxdb3-enterprise.componentsRequiringEndpointAuth" (dict "root" . "endpoint" "metrics") }}
+
+WARNING: ServiceMonitor scrapes /metrics without credentials, but authentication is required for {{ . }}.
+Check security.auth.disableAuthz and extraEnv auth overrides.
+{{- end }}
 {{- end }}
 
 {{- if not (or .Values.license.email .Values.license.file .Values.license.existingSecret) }}

@@ -127,7 +127,7 @@ the versions of every running node.
 {{- $imageName := last (splitList "/" $image) -}}
 {{- if contains ":" $imageName -}}
 {{- $tag := last (splitList ":" $imageName) -}}
-{{- $version := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag | trimPrefix "v" -}}
+{{- $version := include "influxdb3-enterprise.releaseTagVersion" $tag -}}
 {{- $minimum := include "influxdb3-enterprise.minimumUpgradeSource" . -}}
 {{- if and $version (semverCompare (printf "<%s" $minimum) $version) -}}
 {{- fail (printf "The ingester StatefulSet is configured for InfluxDB %s. Upgrade this release to InfluxDB %s or later (chart 0.15.0 provides 3.11.5), verify every node runs the upgraded version, then upgrade to this chart." $version $minimum) -}}
@@ -186,10 +186,7 @@ The recorded boundary is chart configuration history, not server state.
 {{- fail (printf "influxdata.com/upgrade-boundary-applied on ConfigMap %q must use X.Y form; got %q." $name $recorded) -}}
 {{- end -}}
 {{- $targetVersion := include "influxdb3-enterprise.targetProductVersion" . -}}
-{{- $requiresBoundary := true -}}
-{{- if $targetVersion -}}
-{{- $requiresBoundary = semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
-{{- end -}}
+{{- $requiresBoundary := semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
 {{- $alreadyApplied := false -}}
 {{- if $recorded -}}
 {{- $alreadyApplied = semverCompare (printf ">=%s" $boundaryVersion) (printf "%s.0" $recorded) -}}
@@ -294,6 +291,10 @@ Validate admin token bootstrap config
 {{- $adminTokenFile := get $adminToken "file" | default "" -}}
 {{- if and $existingSecret $adminTokenFile -}}
 {{- fail "Set only one of security.auth.adminToken.existingSecret or security.auth.adminToken.file." -}}
+{{- end -}}
+{{- $recovery := get $adminToken "recovery" | default dict -}}
+{{- if and (hasKey $recovery "allowNonLoopback") (not (kindIs "bool" (get $recovery "allowNonLoopback"))) -}}
+{{- fail "security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false)." -}}
 {{- end -}}
 {{- end }}
 
@@ -506,7 +507,12 @@ Component-specific entries override global entries with the same name.
 {{- $extraEnv = append $extraEnv $env -}}
 {{- end }}
 {{- end }}
-{{- $extraEnv = concat $authEnv $extraEnv $logsEnv $component -}}
+{{- $extraEnv = deepCopy (concat $authEnv $extraEnv $logsEnv $component) -}}
+{{- range $env := $extraEnv -}}
+{{- if has (kindOf $env.value) (list "bool" "int" "int64" "float64") -}}
+{{- $_ := set $env "value" (include "influxdb3-enterprise.plainInteger" $env.value) -}}
+{{- end -}}
+{{- end -}}
 {{- if $extraEnv }}
 {{- toYaml $extraEnv }}
 {{- end }}
@@ -594,6 +600,70 @@ PachaTree environment variables shared by storage roles.
 {{- end }}
 {{- end }}
 
+{{/* Return the enabled components whose endpoint is known to require credentials. */}}
+{{- define "influxdb3-enterprise.componentsRequiringEndpointAuth" -}}
+{{- $version := include "influxdb3-enterprise.targetProductVersion" .root -}}
+{{- if semverCompare ">=3.11.0" $version -}}
+{{- $auth := .root.Values.security.auth -}}
+{{- $global := .root.Values.extraEnv | default list -}}
+{{- $protected := list -}}
+{{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" -}}
+{{- $component := get $.root.Values $name | default dict -}}
+{{- if $component.enabled -}}
+{{- $env := dict -}}
+{{- if $auth.disabled -}}
+{{- $_ := set $env "INFLUXDB3_WITHOUT_AUTH" (dict "value" "true") -}}
+{{- $_ := set $env "INFLUXDB3_START_WITHOUT_AUTH" (dict "value" "true") -}}
+{{- end -}}
+{{- if $auth.disableAuthz -}}
+{{- $_ := set $env "INFLUXDB3_DISABLE_AUTHZ" (dict "value" (join "," $auth.disableAuthz)) -}}
+{{- end -}}
+{{- range $entry := concat $global ($component.extraEnv | default list) -}}
+{{- with $entry.name -}}{{- $_ := set $env . $entry -}}{{- end -}}
+{{- end -}}
+{{/* The image entrypoint unsets variables before starting the server. */}}
+{{- $unsetVarsKnown := true -}}
+{{- with get $env "INFLUXDB3_UNSET_VARS" -}}
+{{- $unsetVars := get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
+{{- range regexFindAll `\S+` $unsetVars -1 -}}
+{{- $_ := unset $env . -}}
+{{- end -}}
+{{- end -}}
+{{- $withoutAuth := or (get $env "INFLUXDB3_WITHOUT_AUTH") (get $env "INFLUXDB3_START_WITHOUT_AUTH") -}}
+{{- $authRequired := true -}}
+{{- if $withoutAuth -}}
+{{- $authRequired = and (not $withoutAuth.valueFrom) (eq (get $withoutAuth "value" | toString) "false") -}}
+{{- end -}}
+{{- if and $authRequired $unsetVarsKnown -}}
+{{- $exemptions := "" -}}
+{{- $known := true -}}
+{{- with get $env "INFLUXDB3_DISABLE_AUTHZ" -}}
+{{- $exemptions = get . "value" | toString -}}
+{{- $known = and (not .valueFrom) (not (contains "$(" $exemptions)) -}}
+{{- end -}}
+{{- $exempt := false -}}
+{{- range splitList "," $exemptions -}}
+{{- $exempt = or $exempt (eq (trim .) $.endpoint) -}}
+{{- end -}}
+{{- if and $known (not $exempt) -}}
+{{- $protected = append $protected $name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join ", " $protected -}}
+{{- end -}}
+{{- end }}
+
+{{- define "influxdb3-enterprise.validateProbeAuth" -}}
+{{- if .Values.probes.enabled -}}
+{{- with include "influxdb3-enterprise.componentsRequiringEndpointAuth" (dict "root" . "endpoint" "health") -}}
+{{- fail (printf "probes.enabled=true requires unauthenticated access to /health for %s. Check security.auth.disableAuthz and extraEnv auth overrides." .) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/*
 Probe configuration (shared across components)
 */}}
@@ -642,24 +712,37 @@ Effective image tag.
 {{- .Values.image.tag | default (printf "%s-enterprise" .Chart.AppVersion) }}
 {{- end }}
 
-{{/*
-Configured product version, when identifiable from the effective image tag.
-Unknown tags return no version; do not fall back to the chart's appVersion.
-*/}}
-{{- define "influxdb3-enterprise.targetProductVersion" -}}
-{{- $tag := include "influxdb3-enterprise.imageTag" . -}}
-{{- regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag | trimPrefix "v" -}}
+{{/* Return the product version of a recognized Enterprise release tag, or empty. */}}
+{{- define "influxdb3-enterprise.releaseTagVersion" -}}
+{{- $recognizedTag := regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-enterprise(-[A-Za-z0-9._-]+)?$` . -}}
+{{- $recognizedTag | splitList "-enterprise" | first | trimPrefix "v" -}}
 {{- end }}
 
 {{/*
-Return true only when the effective image tag clearly identifies 3.10+.
-Unknown tags fail closed by not receiving the catalog v3 marker.
+Resolve the required product version from the image tag or image.productVersion.
+A suffix after -enterprise denotes a packaging revision of the official binary.
 */}}
-{{- define "influxdb3-enterprise.targetUsesCatalogV3" -}}
-{{- $version := include "influxdb3-enterprise.targetProductVersion" . -}}
-{{- if $version -}}
-{{- if semverCompare ">=3.10.0-0" $version -}}true{{- end -}}
+{{- define "influxdb3-enterprise.targetProductVersion" -}}
+{{- $tag := include "influxdb3-enterprise.imageTag" . -}}
+{{- $releaseTag := regexReplaceAll `@sha256:[0-9a-f]{64}$` $tag "" -}}
+{{- $tagVersion := include "influxdb3-enterprise.releaseTagVersion" $releaseTag -}}
+{{- $declaredVersion := get .Values.image "productVersion" -}}
+{{- if kindIs "invalid" $declaredVersion -}}
+{{- $declaredVersion = "" -}}
 {{- end -}}
+{{- if not (kindIs "string" $declaredVersion) -}}
+{{- fail "image.productVersion must be a quoted string such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $declaredVersion (not (regexMatch `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` $declaredVersion)) -}}
+{{- fail "image.productVersion must be empty or use X.Y.Z form such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $tagVersion $declaredVersion (ne $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.productVersion %q does not match version %q from the effective image tag." $declaredVersion $tagVersion) -}}
+{{- end -}}
+{{- if not (or $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.tag %q does not identify an InfluxDB 3 Enterprise version. Set image.productVersion to the version in the image, such as \"3.12.3\"." $tag) -}}
+{{- end -}}
+{{- $tagVersion | default $declaredVersion -}}
 {{- end }}
 
 {{/*
@@ -668,8 +751,7 @@ Image reference
 {{- define "influxdb3-enterprise.image" -}}
 {{- $registry := .Values.image.registry }}
 {{- $repository := .Values.image.repository }}
-{{- $tag := include "influxdb3-enterprise.imageTag" . }}
-{{- printf "%s/%s:%s" $registry $repository $tag }}
+{{- printf "%s/%s:%s" $registry $repository (include "influxdb3-enterprise.imageTag" .) }}
 {{- end }}
 
 {{/*
@@ -928,59 +1010,29 @@ absent or null so the Kubernetes default of 30s still applies. Leading zeros are
 dropped because the field is rendered unquoted and YAML reads 0031 as octal 25.
 */}}
 {{- define "influxdb3-enterprise.terminationGracePeriodValue" -}}
-{{- $shutdown := .Values.shutdown | default dict -}}
-{{- if hasKey $shutdown "terminationGracePeriodSeconds" -}}
-{{- $v := get $shutdown "terminationGracePeriodSeconds" -}}
-{{- if not (kindIs "invalid" $v) -}}
-{{/* A values-file number is a float64, and toString prints 1000000 as 1e+06. */}}
-{{- if and (kindIs "float64" $v) (eq (floor $v) $v) -}}
-{{- $v = printf "%.0f" $v -}}
-{{- end -}}
-{{- regexReplaceAll "^0+([0-9])" ($v | toString | trim) "${1}" -}}
-{{- end -}}
+{{- $v := index (.Values.shutdown | default dict) "terminationGracePeriodSeconds" -}}
+{{- if ne $v nil -}}
+{{- regexReplaceAll "^0+([0-9])" (include "influxdb3-enterprise.plainInteger" $v | trim) "${1}" -}}
 {{- end -}}
 {{- end }}
 
-{{/*
-Reject a grace period that ends before the drain does.
-
-Only terminationGracePeriodSeconds, which is new, triggers the check; shutdown.timeout
-has shipped since 0.10.0 as a pass-through, so it never fails on its own. The timeout
-is read with humantime's unit table, case-sensitive because M is months, and a form
-that table does not cover exactly, such as a fraction, is rejected while a grace period
-is set. The check is a lower bound: the server finishes its background shutdown before
-the drain starts.
-*/}}
-{{- define "influxdb3-enterprise.validateShutdownConfig" -}}
-{{- $shutdown := .Values.shutdown | default dict -}}
-{{- if and (hasKey $shutdown "terminationGracePeriodSeconds") (not (kindIs "invalid" (get $shutdown "terminationGracePeriodSeconds"))) -}}
-{{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . -}}
-{{/* kubelet holds the grace period as nanoseconds in an int64, which ends near 9.2e9 seconds. */}}
-{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace) -}}
-{{- fail (printf "shutdown.terminationGracePeriodSeconds must be a whole number of seconds from 0 to 999999999, got %q." $grace) -}}
-{{- end -}}
-{{- $graceMs := mul ($grace | atoi) 1000 -}}
-{{- if and (hasKey $shutdown "timeout") (not (kindIs "invalid" (get $shutdown "timeout"))) -}}
-{{- $raw := get $shutdown "timeout" | toString | trim -}}
-{{/* humantime 2.3.0's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
+{{/* Return the shutdown duration in milliseconds, or an empty string if it cannot be parsed. */}}
+{{- define "influxdb3-enterprise.shutdownTimeoutMillis" -}}
+{{- $raw := . | toString | trim -}}
+{{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
+{{- $number := "[0-9]{1,18}(\\.[0-9]{1,19})?" -}}
 {{- if eq $raw "0" -}}
-{{/* humantime's bare zero: no drain */}}
-{{- else if regexMatch (printf "^([0-9]{1,18} *(%s) *)+$" $unit) $raw -}}
-{{/* Every grace period the check allows is under 1e12 ms, so a part at or above that is
-     simply longer than it; capping there keeps the int64 arithmetic from overflowing. */}}
-{{- $cap := 1000000000000 -}}
-{{- $drainMs := 0 -}}
-{{- range $part := regexFindAll (printf "[0-9]{1,18} *(%s)" $unit) $raw -1 -}}
-{{/* atoi, not int64: int64 reads a leading zero as octal */}}
-{{- $n := regexFind "^[0-9]+" $part | atoi -}}
-{{- $u := regexReplaceAll "^[0-9]+ *" $part "" -}}
-{{- $ms := 0 -}}
-{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $ms = div (add $n 999999) 1000000 -}}
-{{- else if has $u (list "usec" "us" "µs") -}}{{- $ms = div (add $n 999) 1000 -}}
-{{- else -}}
+0
+{{- else if regexMatch (printf "^(%s *(%s) *)+$" $number $unit) $raw -}}
+{{- $drainMs := 0.0 -}}
+{{- range $part := regexFindAll (printf "%s *(%s)" $number $unit) $raw -1 -}}
+{{- $n := regexFind (printf "^%s" $number) $part | float64 -}}
+{{- $u := regexReplaceAll (printf "^%s *" $number) $part "" -}}
 {{- $mult := 31557600000 -}}
-{{- if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
+{{- if has $u (list "nanos" "nsec" "ns") -}}{{- $mult = 0.000001 -}}
+{{- else if has $u (list "usec" "us" "µs") -}}{{- $mult = 0.001 -}}
+{{- else if has $u (list "millis" "msec" "ms") -}}{{- $mult = 1 -}}
 {{- else if has $u (list "seconds" "second" "secs" "sec" "s") -}}{{- $mult = 1000 -}}
 {{- else if has $u (list "minutes" "minute" "mins" "min" "m") -}}{{- $mult = 60000 -}}
 {{- else if has $u (list "hours" "hour" "hrs" "hr" "h") -}}{{- $mult = 3600000 -}}
@@ -988,16 +1040,40 @@ the drain starts.
 {{- else if has $u (list "weeks" "week" "wks" "wk" "w") -}}{{- $mult = 604800000 -}}
 {{- else if has $u (list "months" "month" "M") -}}{{- $mult = 2630016000 -}}
 {{- end -}}
-{{- $ms = ternary $cap (mul $n $mult) (ge $n (div $cap $mult)) -}}
+{{- $drainMs = addf $drainMs (mulf $n $mult) -}}
 {{- end -}}
-{{- $drainMs = min (add $drainMs $ms) $cap -}}
+{{- $drainMs -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+Reject a grace period that ends before the drain does.
+
+A configured terminationGracePeriodSeconds triggers the check. The chart passes
+shutdown.timeout through and compares it using humantime's units, including
+fractions. The check is a lower bound because the server finishes its background
+shutdown before the drain starts.
+*/}}
+{{- define "influxdb3-enterprise.validateShutdownConfig" -}}
+{{- $shutdown := .Values.shutdown | default dict -}}
+{{- if ne (index $shutdown "terminationGracePeriodSeconds") nil -}}
+{{- $grace := include "influxdb3-enterprise.terminationGracePeriodValue" . -}}
+{{/* kubelet holds the grace period as nanoseconds in an int64, which ends near 9.2e9 seconds. */}}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,8})$" $grace) -}}
+{{- fail (printf "shutdown.terminationGracePeriodSeconds must be a whole number of seconds from 0 to 999999999, got %q." $grace) -}}
+{{- end -}}
+{{- $graceMs := mul ($grace | atoi) 1000 -}}
+{{- $timeout := index $shutdown "timeout" -}}
+{{- if ne $timeout nil -}}
+{{- $raw := $timeout | toString | trim -}}
+{{- $duration := include "influxdb3-enterprise.shutdownTimeoutMillis" $raw -}}
+{{- if not $duration -}}
+{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
+{{- end -}}
+{{- $drainMs := $duration | float64 -}}
 {{/* A zero timeout skips the drain, so there is nothing to outlast. */}}
-{{- if and (gt $drainMs 0) (le $graceMs $drainMs) -}}
+{{- if and (gt $drainMs 0.0) (le (float64 $graceMs) $drainMs) -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is not longer than shutdown.timeout (%s), so kubelet sends SIGKILL before the drain finishes. The server also finishes its background shutdown before the drain starts, so leave a margin beyond the timeout." $grace $raw) -}}
-{{- end -}}
-{{- else -}}
-{{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it in whole units such as 90s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
 {{- else if lt $graceMs 30000 -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is shorter than the server's default drain of 30s, so kubelet sends SIGKILL before the drain can finish. Raise it to at least 30, or set a shorter shutdown.timeout." $grace) -}}
@@ -1075,7 +1151,7 @@ a number or a boolean as an annotation value, and toYaml keeps one from a values
 {{- define "influxdb3-enterprise.annotations" -}}
 {{- $annotations := dict }}
 {{- range $key, $value := . }}
-{{- $_ := set $annotations $key (ternary "" (include "influxdb3-enterprise.plainInteger" $value) (kindIs "invalid" $value)) }}
+{{- $_ := set $annotations $key (include "influxdb3-enterprise.plainInteger" $value) }}
 {{- end }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -1083,12 +1159,15 @@ a number or a boolean as an annotation value, and toYaml keeps one from a values
 {{/*
 Render a number from a values file as a plain decimal string. Such a number is a float64,
 and toString prints 1000000 as 1e+06, which clap rejects for a usize.
+A null value renders as an empty string.
 */}}
 {{- define "influxdb3-enterprise.plainInteger" -}}
+{{- if not (kindIs "invalid" .) -}}
 {{- if and (kindIs "float64" .) (eq (floor .) .) -}}
 {{- printf "%.0f" . -}}
 {{- else -}}
 {{- toString . -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 Reject a memory size the server will not take.
