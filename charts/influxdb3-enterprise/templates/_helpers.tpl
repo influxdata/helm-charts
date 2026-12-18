@@ -619,9 +619,7 @@ PachaTree environment variables shared by storage roles.
 {{- $_ := set $env "INFLUXDB3_DISABLE_AUTHZ" (dict "value" (join "," $auth.disableAuthz)) -}}
 {{- end -}}
 {{- range $entry := concat $global ($component.extraEnv | default list) -}}
-{{- if has $entry.name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH" "INFLUXDB3_DISABLE_AUTHZ" "INFLUXDB3_UNSET_VARS") -}}
-{{- $_ := set $env $entry.name $entry -}}
-{{- end -}}
+{{- with $entry.name -}}{{- $_ := set $env . $entry -}}{{- end -}}
 {{- end -}}
 {{/* The image entrypoint unsets variables before starting the server. */}}
 {{- with get $env "INFLUXDB3_UNSET_VARS" -}}
