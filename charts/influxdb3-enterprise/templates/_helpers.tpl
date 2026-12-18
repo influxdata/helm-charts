@@ -127,7 +127,7 @@ the versions of every running node.
 {{- $imageName := last (splitList "/" $image) -}}
 {{- if contains ":" $imageName -}}
 {{- $tag := last (splitList ":" $imageName) -}}
-{{- $version := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag | trimPrefix "v" -}}
+{{- $version := include "influxdb3-enterprise.releaseTagVersion" $tag -}}
 {{- $minimum := include "influxdb3-enterprise.minimumUpgradeSource" . -}}
 {{- if and $version (semverCompare (printf "<%s" $minimum) $version) -}}
 {{- fail (printf "The ingester StatefulSet is configured for InfluxDB %s. Upgrade this release to InfluxDB %s or later (chart 0.15.0 provides 3.11.5), verify every node runs the upgraded version, then upgrade to this chart." $version $minimum) -}}
@@ -709,6 +709,12 @@ Effective image tag.
 {{- .Values.image.tag | default (printf "%s-enterprise" .Chart.AppVersion) }}
 {{- end }}
 
+{{/* Return the product version of a recognized Enterprise release tag, or empty. */}}
+{{- define "influxdb3-enterprise.releaseTagVersion" -}}
+{{- $recognizedTag := regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-enterprise(-[A-Za-z0-9._-]+)?$` . -}}
+{{- $recognizedTag | splitList "-enterprise" | first | trimPrefix "v" -}}
+{{- end }}
+
 {{/*
 Resolve the required product version from the image tag or image.productVersion.
 A suffix after -enterprise denotes a packaging revision of the official binary.
@@ -716,8 +722,7 @@ A suffix after -enterprise denotes a packaging revision of the official binary.
 {{- define "influxdb3-enterprise.targetProductVersion" -}}
 {{- $tag := include "influxdb3-enterprise.imageTag" . -}}
 {{- $releaseTag := regexReplaceAll `@sha256:[0-9a-f]{64}$` $tag "" -}}
-{{- $recognizedTag := $releaseTag | regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-enterprise(-[A-Za-z0-9._-]+)?$` -}}
-{{- $tagVersion := $recognizedTag | splitList "-enterprise" | first | trimPrefix "v" -}}
+{{- $tagVersion := include "influxdb3-enterprise.releaseTagVersion" $releaseTag -}}
 {{- $declaredVersion := get .Values.image "productVersion" -}}
 {{- if kindIs "invalid" $declaredVersion -}}
 {{- $declaredVersion = "" -}}

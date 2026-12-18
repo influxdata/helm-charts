@@ -256,7 +256,7 @@ tests:
       - hasDocuments:
           count: 1
 
-  - it: allows a custom source tag because its version is unknown
+  - it: allows a version-prefixed custom source tag because its version is unknown
     template: templates/configmap.yaml
     release:
       upgrade: true
@@ -275,7 +275,7 @@ tests:
               spec:
                 containers:
                   - name: influxdb3
-                    image: docker.io/influxdb:custom-build
+                    image: docker.io/influxdb:3.10.0-custom
     asserts:
       - hasDocuments:
           count: 1
