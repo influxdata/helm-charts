@@ -1,6 +1,6 @@
-# Upgrade InfluxDB 3 Core from 3.10.5 to 3.12.3
+# Upgrade InfluxDB 3 Core from 3.10 to 3.12
 
-Chart 0.1.1 runs Core 3.10.5 by default; chart 0.3.0 runs Core 3.12.3.
+Chart 0.1.1 runs Core 3.10.5 by default; chart 0.3.0 runs Core 3.12.4.
 This guide covers the direct upgrade and the intervening 3.11 configuration
 changes. Core remains a single-node deployment.
 
@@ -73,8 +73,9 @@ exercise the checks against live release metadata. Client-side previews need the
 explicit acknowledgement when Helm cannot read the marker. Template-only GitOps
 renderers must enforce this operational step outside Helm.
 
-Verify that the Core pod starts, its actual image is 3.12.3, and existing data,
-writes, queries, authentication, and any configured plugins still work.
+Verify that the Core pod starts with the expected image version and that
+existing data, writes, queries, authentication, and any configured plugins
+still work.
 
 ## Roll back to the previous chart and Core 3.10.5
 
