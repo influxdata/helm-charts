@@ -27,6 +27,34 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects probes when the entrypoint unsets the health exemption
+    set:
+      extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects ServiceMonitor when the entrypoint unsets the metrics exemption
+    set:
+      probes.enabled: false
+      serviceMonitor.enabled: true
+      security.auth.disableAuthz: [health, metrics]
+      extraEnv:
+        - {name: INFLUXDB3_UNSET_VARS, value: INFLUXDB3_DISABLE_AUTHZ}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: falls back to the legacy auth flag when the canonical flag is unset
+    set:
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "true"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_UNSET_VARS, value: INFLUXDB3_WITHOUT_AUTH}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
   - it: defers checks for auth exemptions supplied through valueFrom
     template: templates/configmap.yaml
     set:

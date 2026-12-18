@@ -112,6 +112,7 @@ Validate chart configuration
 {{- end }}
 {{- end }}
 {{- $authFlagChecks := dict -}}
+{{- $unsetVars := "" -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- $exemptionsKnown := true -}}
 {{- $hasLegacyDataDir := false -}}
@@ -127,14 +128,30 @@ Validate chart configuration
 {{- range splitList "," $value -}}
 {{- $exemptions = append $exemptions (trim .) -}}
 {{- end -}}
+{{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
+{{- $unsetVars = get . "value" | toString -}}
 {{- else if eq .name "INFLUXDB3_DB_DIR" -}}
 {{- $hasLegacyDataDir = true -}}
 {{- else if eq .name "INFLUXDB3_DATA_DIR" -}}
 {{- $dataDirValueFrom = .valueFrom -}}
 {{- end -}}
 {{- end -}}
+{{/* Mirror the ConfigMap auth flags before applying entrypoint unsets. */}}
+{{- if and .Values.security.auth.disabled (not (hasKey $authFlagChecks "INFLUXDB3_START_WITHOUT_AUTH")) -}}
+{{- $_ := set $authFlagChecks "INFLUXDB3_START_WITHOUT_AUTH" false -}}
+{{- if not (hasKey $authFlagChecks "INFLUXDB3_WITHOUT_AUTH") -}}
+{{- $_ := set $authFlagChecks "INFLUXDB3_WITHOUT_AUTH" false -}}
+{{- end -}}
+{{- end -}}
+{{- range regexFindAll `\S+` $unsetVars -1 -}}
+{{- $_ := unset $authFlagChecks . -}}
+{{- if eq . "INFLUXDB3_DISABLE_AUTHZ" -}}
+{{- $exemptions = list -}}
+{{- $exemptionsKnown = true -}}
+{{- end -}}
+{{- end -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
-{{- $checkAuth := dig "INFLUXDB3_START_WITHOUT_AUTH" (not .Values.security.auth.disabled) $authFlagChecks -}}
+{{- $checkAuth := dig "INFLUXDB3_START_WITHOUT_AUTH" true $authFlagChecks -}}
 {{- if semverCompare ">=3.11.0" $version -}}
 {{- $checkAuth = dig "INFLUXDB3_WITHOUT_AUTH" $checkAuth $authFlagChecks -}}
 {{- end -}}

@@ -293,7 +293,7 @@ securityContext: {}
 # Extra environment variables for the pod
 # These are rendered after chart-managed variables and can override them by name.
 # INFLUXDB3_UNSET_VARS is processed by the image entrypoint and accepts a
-# comma-separated list of image-provided environment variables to unset.
+# whitespace-separated list of environment variables to unset.
 extraEnv: []
   # - name: INFLUXDB3_UNSET_VARS
   #   value: "INFLUXDB3_PLUGIN_DIR"
