@@ -36,6 +36,28 @@ tests:
       - failedTemplate:
           errorMessage: probes.enabled=true requires unauthenticated access to /health for webui. Check security.auth.disableAuthz and extraEnv auth overrides.
 
+  - it: rejects a protected probe when the component unsets the health exemption
+    set:
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
+
+  - it: falls back to the deprecated auth flag when the canonical flag is unset
+    set:
+      security.auth.disabled: true
+      security.auth.disableAuthz: []
+      ingester.extraEnv:
+        - name: INFLUXDB3_START_WITHOUT_AUTH
+          value: "false"
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_WITHOUT_AUTH"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
+
   - it: warns only for known protected metrics endpoints and still renders the monitors
     templates:
       - templates/servicemonitor.yaml

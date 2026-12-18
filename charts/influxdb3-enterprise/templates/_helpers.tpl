@@ -611,22 +611,31 @@ PachaTree environment variables shared by storage roles.
 {{- $component := get $.root.Values $name | default dict -}}
 {{- if $component.enabled -}}
 {{- $env := dict -}}
+{{- if $auth.disabled -}}
+{{- $_ := set $env "INFLUXDB3_WITHOUT_AUTH" (dict "value" "true") -}}
+{{- $_ := set $env "INFLUXDB3_START_WITHOUT_AUTH" (dict "value" "true") -}}
+{{- end -}}
+{{- if $auth.disableAuthz -}}
+{{- $_ := set $env "INFLUXDB3_DISABLE_AUTHZ" (dict "value" (join "," $auth.disableAuthz)) -}}
+{{- end -}}
 {{- range $entry := concat $global ($component.extraEnv | default list) -}}
-{{- if has $entry.name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH" "INFLUXDB3_DISABLE_AUTHZ") -}}
+{{- if has $entry.name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH" "INFLUXDB3_DISABLE_AUTHZ" "INFLUXDB3_UNSET_VARS") -}}
 {{- $_ := set $env $entry.name $entry -}}
 {{- end -}}
 {{- end -}}
-{{/* The ConfigMap supplies the canonical flag when chart-level auth is disabled. */}}
-{{- $withoutAuth := get $env "INFLUXDB3_WITHOUT_AUTH" -}}
-{{- if and (not $withoutAuth) (not $auth.disabled) -}}
-{{- $withoutAuth = get $env "INFLUXDB3_START_WITHOUT_AUTH" -}}
+{{/* The image entrypoint unsets variables before starting the server. */}}
+{{- with get $env "INFLUXDB3_UNSET_VARS" -}}
+{{- range regexFindAll `\S+` (get . "value" | toString) -1 -}}
+{{- $_ := unset $env . -}}
 {{- end -}}
-{{- $authRequired := not $auth.disabled -}}
+{{- end -}}
+{{- $withoutAuth := or (get $env "INFLUXDB3_WITHOUT_AUTH") (get $env "INFLUXDB3_START_WITHOUT_AUTH") -}}
+{{- $authRequired := true -}}
 {{- if $withoutAuth -}}
 {{- $authRequired = and (not $withoutAuth.valueFrom) (eq (get $withoutAuth "value" | toString) "false") -}}
 {{- end -}}
 {{- if $authRequired -}}
-{{- $exemptions := join "," ($auth.disableAuthz | default list) -}}
+{{- $exemptions := "" -}}
 {{- $known := true -}}
 {{- with get $env "INFLUXDB3_DISABLE_AUTHZ" -}}
 {{- $exemptions = get . "value" | toString -}}
