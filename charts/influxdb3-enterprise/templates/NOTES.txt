@@ -30,13 +30,6 @@ Preconfigured admin token:
 {{- end }}
 
 {{- $recovery := get $adminToken "recovery" | default dict }}
-{{- $bind := get $recovery "httpBind" }}
-{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) }}
-{{- if and $bind (not $loopback) (not (get $recovery "allowNonLoopback")) }}
-
-WARNING: Non-loopback recovery.httpBind enables an unauthenticated admin token recovery endpoint.
-Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopback=true to acknowledge the bind.
-{{- end }}
 
 {{- /* Calculate total resource requests */ -}}
 {{- $totalCpuMillis := 0 }}
@@ -177,22 +170,36 @@ WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by In
 {{- $graceMs := mul (atoi (default "30" $grace)) 1000 | float64 }}
 {{- $globalExtraEnv := .Values.extraEnv | default list }}
 {{- $shortGrace := list }}
+{{- $nonLoopback := list }}
 {{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" }}
 {{- $component := get $.Values $name | default dict }}
 {{- if $component.enabled }}
+{{- $bind := get $recovery "httpBind" }}
 {{- $timeout := $configuredTimeout }}
 {{- $fromExtraEnv := false }}
 {{- range $env := concat $globalExtraEnv ($component.extraEnv | default list) }}
 {{- if eq $env.name "INFLUXDB3_SHUTDOWN_TIMEOUT" }}
 {{- $timeout = ternary (get $env "value") "" (not $env.valueFrom) }}
 {{- $fromExtraEnv = true }}
+{{- else if eq $env.name "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" }}
+{{- $bind = ternary (get $env "value") "" (not $env.valueFrom) }}
 {{- end }}
+{{- end }}
+{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) }}
+{{- if and $bind (not $loopback) (not (get $recovery "allowNonLoopback")) }}
+{{- $nonLoopback = append $nonLoopback $name }}
 {{- end }}
 {{- $drainMs := include "influxdb3-enterprise.shutdownTimeoutMillis" $timeout | float64 }}
 {{- if and (or (not $grace) $fromExtraEnv) (gt $drainMs 0.0) (ge $drainMs $graceMs) }}
 {{- $shortGrace = append $shortGrace (printf "%s (%s)" $name (toString $timeout | trim)) }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if $nonLoopback }}
+
+WARNING: Non-loopback admin token recovery bind enables an unauthenticated endpoint for {{ join ", " $nonLoopback }}.
+Check security.auth.adminToken.recovery.httpBind and INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR in extraEnv.
+Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopback=true to acknowledge the bind.
 {{- end }}
 {{- if $shortGrace }}
 

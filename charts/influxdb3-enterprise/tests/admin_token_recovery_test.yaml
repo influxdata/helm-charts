@@ -15,8 +15,31 @@ tests:
           value: "0.0.0.0:8182"
         template: templates/configmap.yaml
       - matchRegexRaw:
-          pattern: 'WARNING: Non-loopback recovery\.httpBind'
+          pattern: 'WARNING: Non-loopback admin token recovery bind'
         template: templates/NOTES.txt
+
+  - it: warns about a component-specific non-loopback recovery bind
+    template: templates/NOTES.txt
+    set:
+      ingester.extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Non-loopback admin token recovery bind .* for ingester\.'
+
+  - it: respects component overrides of a global recovery bind
+    template: templates/NOTES.txt
+    set:
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+      ingester.extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "127.0.0.1:8182"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Non-loopback admin token recovery bind .* for querier, compactor\.'
 
   - it: omits the warning when a non-loopback bind is acknowledged
     template: templates/NOTES.txt
@@ -25,7 +48,7 @@ tests:
       security.auth.adminToken.recovery.allowNonLoopback: true
     asserts:
       - notMatchRegexRaw:
-          pattern: 'WARNING: Non-loopback recovery\.httpBind'
+          pattern: 'WARNING: Non-loopback admin token recovery bind'
 
   - it: rejects a quoted non-loopback acknowledgement
     set:
@@ -41,4 +64,4 @@ tests:
       security.auth.adminToken.recovery.httpBind: "[::1]:8182"
     asserts:
       - notMatchRegexRaw:
-          pattern: 'WARNING: Non-loopback recovery\.httpBind'
+          pattern: 'WARNING: Non-loopback admin token recovery bind'
