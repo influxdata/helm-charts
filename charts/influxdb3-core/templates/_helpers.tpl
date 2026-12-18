@@ -391,13 +391,18 @@ Probe configuration
 {{- $timeout := index $shutdown "timeout" -}}
 {{- $timeoutKey := "shutdown.timeout" -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
+{{- $timeoutUnset := false -}}
+{{- if semverCompare ">=3.11.0" $version -}}
 {{- range .Values.extraEnv -}}
-{{- if and (eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT") (semverCompare ">=3.11.0" $version) -}}
+{{- if eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT" -}}
 {{- $timeoutKey = .name -}}
 {{- $timeout = ternary (get . "value" | toString) "" (not .valueFrom) -}}
+{{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
+{{- $timeoutUnset = has "INFLUXDB3_SHUTDOWN_TIMEOUT" (regexFindAll `\S+` (get . "value" | toString) -1) -}}
 {{- end -}}
 {{- end -}}
-{{- if not (kindIs "invalid" $timeout) -}}
+{{- end -}}
+{{- if and (not $timeoutUnset) (not (kindIs "invalid" $timeout)) -}}
 {{- $raw := $timeout | toString | trim -}}
 {{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
@@ -436,6 +441,9 @@ Probe configuration
 {{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
 {{- else if and $hasGrace (lt $graceMs 30000) -}}
+{{- if $timeoutUnset -}}
+{{- fail (printf "INFLUXDB3_UNSET_VARS removes INFLUXDB3_SHUTDOWN_TIMEOUT, restoring the server's 30s default. Raise shutdown.terminationGracePeriodSeconds (%s) to at least 30 or remove INFLUXDB3_SHUTDOWN_TIMEOUT from INFLUXDB3_UNSET_VARS." $grace) -}}
+{{- end -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is shorter than the server's default drain of 30s, so kubelet sends SIGKILL before the drain can finish. Raise it to at least 30, or set a shorter shutdown.timeout." $grace) -}}
 {{- end -}}
 {{- end }}
