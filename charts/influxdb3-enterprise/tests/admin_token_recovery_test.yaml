@@ -41,6 +41,17 @@ tests:
       - matchRegexRaw:
           pattern: 'WARNING: Non-loopback admin token recovery bind .* for querier, compactor\.'
 
+  - it: omits components that unset the recovery bind from the warning
+    template: templates/NOTES.txt
+    set:
+      security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Non-loopback admin token recovery bind .* for querier, compactor\.'
+
   - it: omits the warning when a non-loopback bind is acknowledged
     template: templates/NOTES.txt
     set:

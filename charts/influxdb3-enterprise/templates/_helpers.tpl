@@ -622,8 +622,11 @@ PachaTree environment variables shared by storage roles.
 {{- with $entry.name -}}{{- $_ := set $env . $entry -}}{{- end -}}
 {{- end -}}
 {{/* The image entrypoint unsets variables before starting the server. */}}
+{{- $unsetVarsKnown := true -}}
 {{- with get $env "INFLUXDB3_UNSET_VARS" -}}
-{{- range regexFindAll `\S+` (get . "value" | toString) -1 -}}
+{{- $unsetVars := get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
+{{- range regexFindAll `\S+` $unsetVars -1 -}}
 {{- $_ := unset $env . -}}
 {{- end -}}
 {{- end -}}
@@ -632,7 +635,7 @@ PachaTree environment variables shared by storage roles.
 {{- if $withoutAuth -}}
 {{- $authRequired = and (not $withoutAuth.valueFrom) (eq (get $withoutAuth "value" | toString) "false") -}}
 {{- end -}}
-{{- if $authRequired -}}
+{{- if and $authRequired $unsetVarsKnown -}}
 {{- $exemptions := "" -}}
 {{- $known := true -}}
 {{- with get $env "INFLUXDB3_DISABLE_AUTHZ" -}}

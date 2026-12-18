@@ -58,6 +58,30 @@ tests:
       - failedTemplate:
           errorMessage: probes.enabled=true requires unauthenticated access to /health for ingester. Check security.auth.disableAuthz and extraEnv auth overrides.
 
+  - it: defers probe checks when the unset list contains environment references
+    template: templates/configmap.yaml
+    set:
+      ingester.extraEnv:
+        - {name: REMOVE, value: INFLUXDB3_WITHOUT_AUTH}
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ $(REMOVE)"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: defers metrics checks when the unset list comes from valueFrom
+    template: templates/NOTES.txt
+    set:
+      serviceMonitor.enabled: true
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          valueFrom:
+            configMapKeyRef: {name: auth-settings, key: unset}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: ServiceMonitor scrapes /metrics without credentials, but authentication is required for querier, compactor\.'
+
   - it: warns only for known protected metrics endpoints and still renders the monitors
     templates:
       - templates/servicemonitor.yaml
