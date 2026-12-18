@@ -113,6 +113,31 @@ tests:
       - notMatchRegexRaw:
           pattern: 'WARNING: Shutdown timeout'
 
+  - it: warns when an expanded unset list may restore the default timeout
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: 5s
+      shutdown.terminationGracePeriodSeconds: 10
+      ingester.extraEnv:
+        - {name: UNSET_TIMEOUT, value: INFLUXDB3_SHUTDOWN_TIMEOUT}
+        - {name: INFLUXDB3_UNSET_VARS, value: "$(UNSET_TIMEOUT)"}
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout, exceeding the configured 10s grace period for ingester\\."
+
+  - it: defers timeout comparison when the unset list comes from valueFrom
+    template: templates/NOTES.txt
+    set:
+      shutdown.terminationGracePeriodSeconds: 31
+      ingester.extraEnv:
+        - {name: INFLUXDB3_SHUTDOWN_TIMEOUT, value: 60s}
+        - name: INFLUXDB3_UNSET_VARS
+          valueFrom:
+            configMapKeyRef: {name: shutdown-settings, key: unset}
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'WARNING: (Shutdown timeout|INFLUXDB3_UNSET_VARS)'
+
   - it: passes a timeout longer than kubelet's default through, as the release did
     template: templates/configmap.yaml
     set:

@@ -170,12 +170,14 @@ WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by In
 {{- $graceMs := mul (atoi (default "30" $grace)) 1000 | float64 }}
 {{- $globalExtraEnv := .Values.extraEnv | default list }}
 {{- $shortGrace := list }}
+{{- $uncertainGrace := list }}
 {{- $nonLoopback := list }}
 {{- range $name := list "ingester" "querier" "compactor" "processingEngine" "webui" }}
 {{- $component := get $.Values $name | default dict }}
 {{- if $component.enabled }}
 {{- $bind := get $recovery "httpBind" }}
 {{- $unsetVars := list }}
+{{- $unsetVarsKnown := true }}
 {{- $timeout := $configuredTimeout }}
 {{- $fromExtraEnv := false }}
 {{- range $env := concat $globalExtraEnv ($component.extraEnv | default list) }}
@@ -185,7 +187,9 @@ WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by In
 {{- else if eq $env.name "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" }}
 {{- $bind = ternary (get $env "value") "" (not $env.valueFrom) }}
 {{- else if eq $env.name "INFLUXDB3_UNSET_VARS" }}
-{{- $unsetVars = regexFindAll `\S+` (get $env "value" | toString) -1 }}
+{{- $value := get $env "value" | toString }}
+{{- $unsetVarsKnown = and (not $env.valueFrom) (not (contains "$(" $value)) }}
+{{- $unsetVars = regexFindAll `\S+` $value -1 }}
 {{- end }}
 {{- end }}
 {{- $bindUnset := has "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" $unsetVars }}
@@ -196,6 +200,10 @@ WARNING: compactor.compaction.maxNumFilesPerPlan is deprecated and ignored by In
 {{- if and (ne $timeout nil) (has "INFLUXDB3_SHUTDOWN_TIMEOUT" $unsetVars) }}
 {{- if lt $graceMs 30000.0 }}
 {{- $shortGrace = append $shortGrace (printf "%s (30s)" $name) }}
+{{- end }}
+{{- else if and (ne $timeout nil) (not $unsetVarsKnown) }}
+{{- if lt $graceMs 30000.0 }}
+{{- $uncertainGrace = append $uncertainGrace $name }}
 {{- end }}
 {{- else }}
 {{- $drainMs := include "influxdb3-enterprise.shutdownTimeoutMillis" $timeout | float64 }}
@@ -215,6 +223,10 @@ Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopbac
 
 WARNING: Shutdown timeout reaches or exceeds {{ ternary "Kubernetes' default 30s pod grace period" (printf "the configured %ss pod grace period" $grace) (not $grace) }} for {{ join ", " $shortGrace }}.
 Set shutdown.terminationGracePeriodSeconds to leave time for the drain and background shutdown.
+{{- end }}
+{{- if $uncertainGrace }}
+
+WARNING: INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout, exceeding the configured {{ $grace }}s grace period for {{ join ", " $uncertainGrace }}.
 {{- end }}
 
 {{- if .Values.serviceMonitor.enabled }}
