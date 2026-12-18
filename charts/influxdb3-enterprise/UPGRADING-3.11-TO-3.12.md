@@ -1,13 +1,12 @@
 # Upgrade from InfluxDB 3 Enterprise 3.11 to 3.12
 
-Chart 0.16.0 defaults to InfluxDB 3 Enterprise 3.12.1. This chart supports fresh
-3.12 installations and upgrades from 3.11.3 or later, including partially
-completed 3.11/3.12 rollouts and subsequent 3.12 chart upgrades. Older clusters
-must follow their supported upgrade path through chart 0.15.0 first. During a
-server-connected upgrade, the chart rejects a release whose ingester StatefulSet
-is configured for a recognizable version below 3.11.3. Missing StatefulSets,
-custom tags, image digests, and running pod versions cannot be verified, so
-verify every node yourself.
+This chart supports fresh 3.12 installations and upgrades from 3.11.3 or later,
+including partially completed 3.11/3.12 rollouts and subsequent 3.12 chart
+upgrades. Older clusters must follow their supported upgrade path through
+chart 0.15.0 first. During a server-connected upgrade, the chart rejects a
+release whose ingester StatefulSet is configured for a recognizable version
+below 3.11.3. Missing StatefulSets, custom tags, image digests, and running
+pod versions cannot be verified, so verify every node yourself.
 
 Follow the official [upgrade procedure](https://docs.influxdata.com/influxdb3/enterprise/admin/upgrade/)
 and review the [3.12 release notes](https://docs.influxdata.com/influxdb3/enterprise/release-notes/#v3120).
@@ -44,12 +43,12 @@ object-store backup unless catalog-only recovery has been verified for your
 engine and workload. Keep the backup outside the live prefixes that cleanup or
 restore operations can change.
 
-Remove a retained `image.tag` override or update it to `3.12.1-enterprise`.
+Remove a retained `image.tag` override or update it to the target image tag.
 `--reuse-values` preserves overrides, so a new chart alone may still run 3.11.
-Check the package metadata with:
+Check the target chart's metadata, for example:
 
 ```bash
-helm show chart influxdata/influxdb3-enterprise --version 0.16.0
+helm show chart influxdata/influxdb3-enterprise --version 0.20.0
 ```
 
 Keep `acknowledgePachaTreeMigration` at its current value. If migration has not
@@ -80,7 +79,7 @@ catalog-only restoration.
 
 Use the official [staged Helm rollout procedure](https://docs.influxdata.com/influxdb3/enterprise/admin/upgrade/#multi-node-upgrade-procedure)
 to freeze and release individual StatefulSets. Pin **every** Helm invocation to
-chart `0.16.0` and image `3.12.1-enterprise`, and apply the sweep configuration
+the same chart version and image tag, and apply the sweep configuration
 before releasing the compactor. Upgrade ingesters in order, then queriers, then
 the compactor. Process nodes may be upgraded separately, without changing their
 scheduling settings. A plain upgrade rolls all enabled modes concurrently.
@@ -112,9 +111,9 @@ acknowledgements:
 
 ```bash
 helm template "$RELEASE" influxdata/influxdb3-enterprise \
-  --namespace "$NAMESPACE" --version 0.16.0 --is-upgrade \
+  --namespace "$NAMESPACE" --version 0.20.0 --is-upgrade \
   -f pre-3.12-values.yaml \
-  --set image.tag=3.12.1-enterprise \
+  --set image.tag=3.12.4-enterprise \
   --set-string acknowledgeUpgrade=3.12 \
   --set acknowledgeCatalogMigration=true
 ```
@@ -151,10 +150,10 @@ is updated and confirm it starts correctly before proceeding.
 
 After all modes roll, run `influxdb3 show nodes` from a querier with the admin
 token. Check node status by named columns rather than old column positions.
-Verify every running node reports 3.12.1, every pod is ready, existing data is
-readable, and a new write can be queried. On the upgraded engine, inspect a sweep
-pass to confirm candidates are reported without deleting them. Keep
-storage-engine migration a separate operation.
+Verify every running node reports the expected version, every pod is ready,
+existing data is readable, and a new write can be queried. On the upgraded
+engine, inspect a sweep pass to confirm candidates are reported without
+deleting them. Keep storage-engine migration a separate operation.
 
 ## Rollback
 
