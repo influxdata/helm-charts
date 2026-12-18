@@ -89,6 +89,30 @@ tests:
           pattern: 'WARNING: Shutdown timeout reaches or exceeds the configured 30s pod grace period for compactor \(60s\)\.'
         template: templates/NOTES.txt
 
+  - it: warns when an unset timeout restores the server default beyond the grace period
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: "5s"
+      shutdown.terminationGracePeriodSeconds: 10
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_SHUTDOWN_TIMEOUT"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Shutdown timeout reaches or exceeds the configured 10s pod grace period for ingester \(30s\)\.'
+
+  - it: omits the warning when the restored server default equals the grace period
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: "5s"
+      shutdown.terminationGracePeriodSeconds: 30
+      ingester.extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_SHUTDOWN_TIMEOUT"
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'WARNING: Shutdown timeout'
+
   - it: passes a timeout longer than kubelet's default through, as the release did
     template: templates/configmap.yaml
     set:
