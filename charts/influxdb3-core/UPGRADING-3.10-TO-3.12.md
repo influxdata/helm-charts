@@ -1,6 +1,6 @@
-# Upgrade InfluxDB 3 Core from 3.10.5 to 3.12.3
+# Upgrade InfluxDB 3 Core from 3.10 to 3.12
 
-Chart 0.1.1 runs Core 3.10.5 by default; chart 0.2.0 runs Core 3.12.3.
+Chart 0.1.1 runs Core 3.10.5 by default; chart 0.3.0 runs Core 3.12.4.
 This guide covers the direct upgrade and the intervening 3.11 configuration
 changes. Core remains a single-node deployment.
 
@@ -58,7 +58,7 @@ Confirm that your catalog backup is complete, review your values, and make sure
 an explicit `image.tag` does not retain 3.10.5 unintentionally.
 
 ```sh
-helm upgrade core influxdata/influxdb3-core --version 0.2.0 -f my-values.yaml --set-string acknowledgeUpgrade=3.12
+helm upgrade core influxdata/influxdb3-core --version 0.3.0 -f my-values.yaml --set-string acknowledgeUpgrade=3.12
 ```
 
 `acknowledgeUpgrade: "3.12"` confirms operator intent. It does not take a backup
@@ -67,15 +67,15 @@ A fresh Helm release that reuses old data still needs the pre-upgrade backup.
 Subsequent Helm upgrades use the ConfigMap's recorded boundary. A recognized
 3.10.5 image override does not claim to have applied 3.12.
 
-Custom image tags cannot be inferred from the chart version: an unknown target
-requires explicit acknowledgement on upgrade, and the chart does not invent a
-3.12 marker for it. Use `helm upgrade --dry-run=server` to exercise the checks
-against live release metadata. Client-side upgrade previews need the explicit
-acknowledgement when they cannot read the marker. Template-only GitOps renderers
-must enforce this operational step outside Helm.
+For an [unrecognized image tag](README.md#custom-image-tags), set
+`image.productVersion` before upgrading. Use `helm upgrade --dry-run=server` to
+exercise the checks against live release metadata. Client-side previews need the
+explicit acknowledgement when Helm cannot read the marker. Template-only GitOps
+renderers must enforce this operational step outside Helm.
 
-Verify that the Core pod starts, its actual image is 3.12.3, and existing data,
-writes, queries, authentication, and any configured plugins still work.
+Verify that the Core pod starts with the expected image version and that
+existing data, writes, queries, authentication, and any configured plugins
+still work.
 
 ## Roll back to the previous chart and Core 3.10.5
 

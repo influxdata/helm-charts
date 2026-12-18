@@ -27,6 +27,56 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects probes when the entrypoint unsets the health exemption
+    set:
+      extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_DISABLE_AUTHZ"
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: rejects ServiceMonitor when the entrypoint unsets the metrics exemption
+    set:
+      probes.enabled: false
+      serviceMonitor.enabled: true
+      security.auth.disableAuthz: [health, metrics]
+      extraEnv:
+        - {name: INFLUXDB3_UNSET_VARS, value: INFLUXDB3_DISABLE_AUTHZ}
+    asserts:
+      - failedTemplate:
+          errorMessage: serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: falls back to the legacy auth flag when the canonical flag is unset
+    set:
+      security.auth.disableAuthz: []
+      extraEnv:
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "true"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_UNSET_VARS, value: INFLUXDB3_WITHOUT_AUTH}
+    asserts:
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
+  - it: defers auth checks when the unset list contains environment references
+    template: templates/configmap.yaml
+    set:
+      serviceMonitor.enabled: true
+      extraEnv:
+        - {name: REMOVE, value: INFLUXDB3_WITHOUT_AUTH}
+        - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
+        - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_DISABLE_AUTHZ $(REMOVE)"
+    asserts:
+      - notFailedTemplate: {}
+  - it: defers auth checks when the unset list comes from valueFrom
+    template: templates/configmap.yaml
+    set:
+      serviceMonitor.enabled: true
+      extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          valueFrom:
+            configMapKeyRef: {name: auth-settings, key: unset}
+    asserts:
+      - notFailedTemplate: {}
   - it: defers checks for auth exemptions supplied through valueFrom
     template: templates/configmap.yaml
     set:
@@ -97,15 +147,17 @@ tests:
         - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
     asserts:
       - notFailedTemplate: {}
-  - it: defers checks for conflicting auth flags on a custom image tag
+  - it: uses the canonical auth flag when a custom image declares a 3.12 product version
     set:
       image.tag: 3.12.3-custom-build
+      image.productVersion: "3.12.3"
       security.auth.disableAuthz: []
       extraEnv:
         - {name: INFLUXDB3_WITHOUT_AUTH, value: "false"}
         - {name: INFLUXDB3_START_WITHOUT_AUTH, value: "true"}
     asserts:
-      - notFailedTemplate: {}
+      - failedTemplate:
+          errorMessage: probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv.
   - it: omits token mounts by default
     template: templates/statefulset.yaml
     asserts:
@@ -163,6 +215,36 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery.
+  - it: warns about a non-loopback recovery bind in extraEnv
+    template: templates/NOTES.txt
+    set:
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+    asserts:
+      - matchRegexRaw:
+          pattern: 'WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR'
+  - it: omits the recovery warning when the entrypoint unsets the bind
+    template: templates/NOTES.txt
+    set:
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+        - name: INFLUXDB3_UNSET_VARS
+          value: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR'
+  - it: omits the warning when the extraEnv recovery bind is acknowledged
+    template: templates/NOTES.txt
+    set:
+      security.auth.adminToken.recovery.allowNonLoopback: true
+      extraEnv:
+        - name: INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR
+          value: "0.0.0.0:8182"
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR'
   - it: rejects a quoted non-loopback recovery opt-in
     set:
       security.auth.adminToken.recovery.httpBind: "0.0.0.0:8182"

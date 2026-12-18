@@ -156,6 +156,49 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 31
+  - it: rejects a short grace period when unsetting the timeout restores the server default
+    set:
+      shutdown.timeout: 5s
+      shutdown.terminationGracePeriodSeconds: 10
+      extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          value: "INFLUXDB3_PLUGIN_DIR INFLUXDB3_SHUTDOWN_TIMEOUT"
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            INFLUXDB3_UNSET_VARS removes INFLUXDB3_SHUTDOWN_TIMEOUT, restoring the server's 30s default.
+            Raise shutdown.terminationGracePeriodSeconds (10) to at least 30 or remove INFLUXDB3_SHUTDOWN_TIMEOUT from INFLUXDB3_UNSET_VARS.
+  - it: accepts a grace period equal to the restored server default
+    template: templates/configmap.yaml
+    set:
+      shutdown.terminationGracePeriodSeconds: 30
+      extraEnv:
+        - {name: INFLUXDB3_UNSET_VARS, value: INFLUXDB3_SHUTDOWN_TIMEOUT}
+        - {name: INFLUXDB3_SHUTDOWN_TIMEOUT, value: 60s}
+    asserts:
+      - notFailedTemplate: {}
+  - it: warns when an expanded unset list may restore the default timeout
+    template: templates/NOTES.txt
+    set:
+      shutdown.timeout: 5s
+      shutdown.terminationGracePeriodSeconds: 10
+      extraEnv:
+        - {name: UNSET_TIMEOUT, value: INFLUXDB3_SHUTDOWN_TIMEOUT}
+        - {name: INFLUXDB3_UNSET_VARS, value: "$(UNSET_TIMEOUT)"}
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout"
+  - it: defers timeout comparison when the unset list comes from valueFrom
+    template: templates/configmap.yaml
+    set:
+      shutdown.timeout: 60s
+      shutdown.terminationGracePeriodSeconds: 31
+      extraEnv:
+        - name: INFLUXDB3_UNSET_VARS
+          valueFrom:
+            configMapKeyRef: {name: shutdown-settings, key: unset}
+    asserts:
+      - notFailedTemplate: {}
   - it: compares a grace period set alone with the server's 30s default
     set:
       shutdown.terminationGracePeriodSeconds: 10

@@ -38,6 +38,23 @@ Deployment:
   WARNING: {{ . }}
 {{- end }}
 
+{{- $recovery := .Values.security.auth.adminToken.recovery | default dict }}
+{{- $bind := "" }}
+{{- $bindUnset := false }}
+{{- range .Values.extraEnv }}
+{{- if eq .name "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" }}
+{{- $bind = ternary (get . "value") "" (not .valueFrom) }}
+{{- else if eq .name "INFLUXDB3_UNSET_VARS" }}
+{{- $bindUnset = has "INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR" (regexFindAll `\S+` (get . "value" | toString) -1) }}
+{{- end }}
+{{- end }}
+{{- $loopback := regexMatch (include "influxdb3-core.loopbackBindPattern" .) (toString $bind) }}
+{{- if and $bind (not $bindUnset) (not $loopback) (not (get $recovery "allowNonLoopback")) }}
+
+  WARNING: Non-loopback INFLUXDB3_ADMIN_TOKEN_RECOVERY_HTTP_BIND_ADDR in extraEnv enables an unauthenticated admin token recovery endpoint.
+  Use a loopback address, or set security.auth.adminToken.recovery.allowNonLoopback=true to acknowledge the bind.
+{{- end }}
+
 Access:
 {{- if .Values.ingress.enabled }}
   HTTP URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}:{{ .Values.ingress.port }}

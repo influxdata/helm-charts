@@ -91,6 +91,10 @@ TLS secret name
 {{- default (printf "%s-tls" (include "influxdb3-core.fullname" .)) .Values.security.tls.existingSecret }}
 {{- end }}
 
+{{- define "influxdb3-core.loopbackBindPattern" -}}
+^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$
+{{- end }}
+
 {{/*
 Validate chart configuration
 */}}
@@ -107,8 +111,9 @@ Validate chart configuration
 {{- fail (printf "Invalid security.auth.disableAuthz endpoint: %s. Must be one of: health, ping, metrics, ready, pprof." .) }}
 {{- end }}
 {{- end }}
-{{- $checkAuth := not .Values.security.auth.disabled -}}
 {{- $authFlagChecks := dict -}}
+{{- $unsetVars := "" -}}
+{{- $unsetVarsKnown := true -}}
 {{- $exemptions := .Values.security.auth.disableAuthz -}}
 {{- $exemptionsKnown := true -}}
 {{- $hasLegacyDataDir := false -}}
@@ -117,8 +122,6 @@ Validate chart configuration
 {{- if has .name (list "INFLUXDB3_WITHOUT_AUTH" "INFLUXDB3_START_WITHOUT_AUTH") -}}
 {{- $literalFalse := and (not .valueFrom) (eq (get . "value" | toString) "false") -}}
 {{- $_ := set $authFlagChecks .name $literalFalse -}}
-{{- /* For unknown tags, keep the check only if auth is already enabled and every override is false. */ -}}
-{{- $checkAuth = and $checkAuth $literalFalse -}}
 {{- else if eq .name "INFLUXDB3_DISABLE_AUTHZ" -}}
 {{- $value := get . "value" | toString -}}
 {{- $exemptionsKnown = and $exemptionsKnown (not .valueFrom) (not (contains "$(" $value)) -}}
@@ -126,27 +129,42 @@ Validate chart configuration
 {{- range splitList "," $value -}}
 {{- $exemptions = append $exemptions (trim .) -}}
 {{- end -}}
+{{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
+{{- $unsetVars = get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
 {{- else if eq .name "INFLUXDB3_DB_DIR" -}}
 {{- $hasLegacyDataDir = true -}}
 {{- else if eq .name "INFLUXDB3_DATA_DIR" -}}
 {{- $dataDirValueFrom = .valueFrom -}}
 {{- end -}}
 {{- end -}}
+{{/* Mirror the ConfigMap auth flags before applying entrypoint unsets. */}}
+{{- if and .Values.security.auth.disabled (not (hasKey $authFlagChecks "INFLUXDB3_START_WITHOUT_AUTH")) -}}
+{{- $_ := set $authFlagChecks "INFLUXDB3_START_WITHOUT_AUTH" false -}}
+{{- if not (hasKey $authFlagChecks "INFLUXDB3_WITHOUT_AUTH") -}}
+{{- $_ := set $authFlagChecks "INFLUXDB3_WITHOUT_AUTH" false -}}
+{{- end -}}
+{{- end -}}
+{{- range regexFindAll `\S+` $unsetVars -1 -}}
+{{- $_ := unset $authFlagChecks . -}}
+{{- if eq . "INFLUXDB3_DISABLE_AUTHZ" -}}
+{{- $exemptions = list -}}
+{{- $exemptionsKnown = true -}}
+{{- end -}}
+{{- end -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
-{{- if $version -}}
-{{- $checkAuth = dig "INFLUXDB3_START_WITHOUT_AUTH" (not .Values.security.auth.disabled) $authFlagChecks -}}
+{{- $checkAuth := dig "INFLUXDB3_START_WITHOUT_AUTH" true $authFlagChecks -}}
 {{- if semverCompare ">=3.11.0" $version -}}
 {{- $checkAuth = dig "INFLUXDB3_WITHOUT_AUTH" $checkAuth $authFlagChecks -}}
 {{- end -}}
-{{- end -}}
-{{- $checkAuth = and $checkAuth $exemptionsKnown -}}
+{{- $checkAuth = and $checkAuth $exemptionsKnown $unsetVarsKnown -}}
 {{- if and $checkAuth .Values.probes.enabled (not (has "health" $exemptions)) }}
 {{- fail "probes.enabled=true requires unauthenticated access to /health. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
 {{- if and $checkAuth .Values.serviceMonitor.enabled (not (has "metrics" $exemptions)) }}
 {{- fail "serviceMonitor.enabled=true requires unauthenticated access to /metrics. Check security.auth.disableAuthz and INFLUXDB3_DISABLE_AUTHZ in extraEnv." }}
 {{- end }}
-{{- if and (eq $type "file") $hasLegacyDataDir (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- if and (eq $type "file") $hasLegacyDataDir (semverCompare ">=3.11.0" $version) -}}
 {{- range $source := $dataDirValueFrom -}}
 {{- if and $source $source.optional -}}
 {{- fail "objectStorage.type=file cannot combine INFLUXDB3_DB_DIR with an optional INFLUXDB3_DATA_DIR reference in extraEnv. Make INFLUXDB3_DATA_DIR required, or remove it to keep INFLUXDB3_DB_DIR in effect." -}}
@@ -199,7 +217,7 @@ Validate chart configuration
 {{- fail "security.auth.adminToken.recovery.allowNonLoopback must be a boolean (true or false)." -}}
 {{- end -}}
 {{- $bind := get $recovery "httpBind" -}}
-{{- $loopback := regexMatch `^(127(\.[0-9]{1,3}){3}|\[[0:]*:0{0,3}1\]):[0-9]+$` (toString $bind) -}}
+{{- $loopback := regexMatch (include "influxdb3-core.loopbackBindPattern" .) (toString $bind) -}}
 {{- if and $bind (not $loopback) (not $allowNonLoopback) -}}
 {{- fail "Non-loopback recovery.httpBind requires security.auth.adminToken.recovery.allowNonLoopback=true. Use a loopback address or remove httpBind to disable recovery." -}}
 {{- end -}}
@@ -373,13 +391,25 @@ Probe configuration
 {{- $timeout := index $shutdown "timeout" -}}
 {{- $timeoutKey := "shutdown.timeout" -}}
 {{- $version := include "influxdb3-core.targetProductVersion" . -}}
+{{- $timeoutUnset := false -}}
+{{- $unsetVarsKnown := true -}}
+{{- if semverCompare ">=3.11.0" $version -}}
 {{- range .Values.extraEnv -}}
-{{- if and (eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT") (or (not $version) (semverCompare ">=3.11.0" $version)) -}}
+{{- if eq .name "INFLUXDB3_SHUTDOWN_TIMEOUT" -}}
 {{- $timeoutKey = .name -}}
-{{- $timeout = ternary (get . "value" | toString) "" (and (ne $version "") (not .valueFrom)) -}}
+{{- $timeout = ternary (get . "value" | toString) "" (not .valueFrom) -}}
+{{- else if eq .name "INFLUXDB3_UNSET_VARS" -}}
+{{- $unsetVars := get . "value" | toString -}}
+{{- $unsetVarsKnown = and (not .valueFrom) (not (contains "$(" $unsetVars)) -}}
+{{- $timeoutUnset = has "INFLUXDB3_SHUTDOWN_TIMEOUT" (regexFindAll `\S+` $unsetVars -1) -}}
 {{- end -}}
 {{- end -}}
-{{- if not (kindIs "invalid" $timeout) -}}
+{{- end -}}
+{{- if and (not $unsetVarsKnown) (not $timeoutUnset) (ne $timeout nil) -}}
+{{- if and $hasGrace (lt $graceMs 30000) -}}
+INFLUXDB3_UNSET_VARS may restore the server's 30s shutdown timeout, exceeding the configured {{ $grace }}s grace period.
+{{- end -}}
+{{- else if and (not $timeoutUnset) (ne $timeout nil) -}}
 {{- $raw := $timeout | toString | trim -}}
 {{/* humantime's units, longest spelling first so regexFindAll does not stop at m in ms. */}}
 {{- $unit := "nanos|nsec|ns|usec|us|µs|millis|msec|ms|seconds|second|secs|sec|s|minutes|minute|mins|min|months|month|m|hours|hour|hrs|hr|h|days|day|d|weeks|week|wks|wk|w|M|years|year|yrs|yr|y" -}}
@@ -418,6 +448,9 @@ Probe configuration
 {{- fail (printf "shutdown.timeout (%s) cannot be compared with shutdown.terminationGracePeriodSeconds. Write it as a duration such as 1.5s or 1h 30m, or remove terminationGracePeriodSeconds." $raw) -}}
 {{- end -}}
 {{- else if and $hasGrace (lt $graceMs 30000) -}}
+{{- if $timeoutUnset -}}
+{{- fail (printf "INFLUXDB3_UNSET_VARS removes INFLUXDB3_SHUTDOWN_TIMEOUT, restoring the server's 30s default. Raise shutdown.terminationGracePeriodSeconds (%s) to at least 30 or remove INFLUXDB3_SHUTDOWN_TIMEOUT from INFLUXDB3_UNSET_VARS." $grace) -}}
+{{- end -}}
 {{- fail (printf "shutdown.terminationGracePeriodSeconds (%s) is shorter than the server's default drain of 30s, so kubelet sends SIGKILL before the drain can finish. Raise it to at least 30, or set a shorter shutdown.timeout." $grace) -}}
 {{- end -}}
 {{- end }}
@@ -446,10 +479,7 @@ Probe configuration
 {{- fail (printf "influxdata.com/upgrade-boundary-applied on ConfigMap %q must use X.Y form; got %q." $name $recorded) -}}
 {{- end -}}
 {{- $targetVersion := include "influxdb3-core.targetProductVersion" . -}}
-{{- $requiresBoundary := true -}}
-{{- if $targetVersion -}}
-{{- $requiresBoundary = semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
-{{- end -}}
+{{- $requiresBoundary := semverCompare (printf ">=%s-0" $boundaryVersion) $targetVersion -}}
 {{- $alreadyApplied := false -}}
 {{- if $recorded -}}
 {{- $alreadyApplied = semverCompare (printf ">=%s" $boundaryVersion) (printf "%s.0" $recorded) -}}
@@ -459,12 +489,36 @@ Probe configuration
 {{- end -}}
 {{- end }}
 
+{{/*
+Resolve the required product version from the image tag or image.productVersion.
+A suffix after -core denotes a packaging revision of the official binary.
+*/}}
 {{- define "influxdb3-core.targetProductVersion" -}}
-{{- include "influxdb3-core.imageTag" . | regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+-core$" | trimPrefix "v" | trimSuffix "-core" -}}
+{{- $tag := include "influxdb3-core.imageTag" . -}}
+{{- $releaseTag := regexReplaceAll `@sha256:[0-9a-f]{64}$` $tag "" -}}
+{{- $recognizedTag := $releaseTag | regexFind `^v?[0-9]+\.[0-9]+\.[0-9]+-core(-[A-Za-z0-9._-]+)?$` -}}
+{{- $tagVersion := $recognizedTag | splitList "-core" | first | trimPrefix "v" -}}
+{{- $declaredVersion := get .Values.image "productVersion" -}}
+{{- if kindIs "invalid" $declaredVersion -}}
+{{- $declaredVersion = "" -}}
+{{- end -}}
+{{- if not (kindIs "string" $declaredVersion) -}}
+{{- fail "image.productVersion must be a quoted string such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $declaredVersion (not (regexMatch `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` $declaredVersion)) -}}
+{{- fail "image.productVersion must be empty or use X.Y.Z form such as \"3.12.3\"." -}}
+{{- end -}}
+{{- if and $tagVersion $declaredVersion (ne $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.productVersion %q does not match version %q from the effective image tag." $declaredVersion $tagVersion) -}}
+{{- end -}}
+{{- if not (or $tagVersion $declaredVersion) -}}
+{{- fail (printf "image.tag %q does not identify an InfluxDB 3 Core version. Set image.productVersion to the version in the image, such as \"3.12.3\"." $tag) -}}
+{{- end -}}
+{{- $tagVersion | default $declaredVersion -}}
 {{- end }}
 
 {{/*
-Effective image version. Custom tags do not imply the chart's appVersion.
+Effective image tag.
 */}}
 {{- define "influxdb3-core.imageTag" -}}
 {{- .Values.image.tag | default (printf "%s-core" .Chart.AppVersion) -}}

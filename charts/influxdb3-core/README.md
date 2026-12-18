@@ -230,8 +230,8 @@ The chart preserves the original parsing of `execMemPoolBytes`,
 `forceSnapshotMemThreshold`, and `parquetMemCacheSize`. If both Helm keys are
 set, the newer key takes precedence.
 
-Shared configuration emits compatible old and new environment variable names
-where necessary for 3.10.5 and 3.12.3. Legacy bare sizes stay under the legacy name
+Shared configuration emits both the old and new environment variable names
+where necessary. Legacy bare sizes stay under the legacy name
 so they are not reinterpreted by the new parser. `image.tag` overrides remain
 effective, including when carried over with `--reuse-values`.
 
@@ -255,8 +255,8 @@ manually. Core remains a single-replica deployment with either strategy.
 
 ## Upgrading
 
-Chart 0.2.0 targets InfluxDB 3 Core 3.12.3. Before upgrading from chart 0.1.1
-(Core 3.10.5), follow [UPGRADING-3.10-TO-3.12.md](UPGRADING-3.10-TO-3.12.md).
+Before upgrading from chart 0.1.1 (Core 3.10.5), follow
+[UPGRADING-3.10-TO-3.12.md](UPGRADING-3.10-TO-3.12.md).
 This direct upgrade includes the 3.11 configuration changes and the one-way
 3.12 catalog change. Back up `{prefix}/catalog/` before the first 3.12 start.
 
@@ -265,12 +265,25 @@ helm repo update
 helm upgrade core influxdata/influxdb3-core -f my-values.yaml --set-string acknowledgeUpgrade=3.12
 ```
 
-The single Core pod is unavailable while it restarts. The acknowledgement is
-required for upgrades to 3.12 or later, or to an unknown image version (a tag
-outside the `X.Y.Z-core` and `vX.Y.Z-core` formats), until Helm can read a
-recorded boundary of 3.12 or later. Unknown image tags cannot create that
-marker. Fresh installs do not require acknowledgement. The marker records
-chart configuration history, not backup or catalog-migration completion.
+The single Core pod is unavailable while it restarts. Upgrades to 3.12 or later
+require acknowledgement until Helm can read a recorded boundary of 3.12 or
+later. Fresh installs do not require acknowledgement. The marker records chart
+configuration history. Verify catalog backups and migrations separately.
+
+### Custom image tags
+
+**Breaking change in chart 0.3.0.** The chart requires a target product version.
+It recognizes full release tags such as `3.12.3-core` and `v3.12.3-core`. For a
+custom image containing the official binary, append a packaging suffix such as
+`3.12.3-core-acme-r2`. Both forms support an optional SHA-256 digest pin.
+
+For any other tag, set `image.productVersion` to the version in the image as a
+quoted `X.Y.Z` string, such as `"3.12.3"`, before installing, upgrading, or
+syncing with GitOps. An unresolved version stops rendering before any changes
+are applied.
+
+Update the declared version whenever the image version changes. When switching
+to a recognized tag, clear the value or make it match the release version.
 
 ## Extra Objects
 
@@ -326,6 +339,7 @@ Remote object-store data is not deleted by uninstalling the chart.
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `image.tag` | Image tag override | `""` (`<appVersion>-core`) |
+| `image.productVersion` | `X.Y.Z` product version, required for [unrecognized tags](#custom-image-tags) | unset |
 | `nodeId` | InfluxDB node ID; preserve it when reusing existing data | `$(POD_NAME)` |
 | `acknowledgeUpgrade` | One-time acknowledgement of the 3.12 upgrade boundary | `""` |
 | `objectStorage.type` | `file`, `memory`, `memory-throttled`, `s3`, `google`, or `azure` | `s3` |

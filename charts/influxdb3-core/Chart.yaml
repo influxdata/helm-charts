@@ -2,8 +2,8 @@ apiVersion: v2
 name: influxdb3-core
 description: A Helm chart for deploying InfluxDB 3 Core on Kubernetes
 type: application
-version: 0.2.0
-appVersion: "3.12.3"
+version: 0.3.0
+appVersion: "3.12.4"
 keywords:
   - influxdb
   - time-series

@@ -67,25 +67,67 @@ tests:
     asserts:
       - notExists:
           path: metadata.annotations["influxdata.com/upgrade-boundary-applied"]
-  - it: does not invent upgrade history for version-prefixed custom tags
+  - it: records the boundary for a digest-pinned packaging tag
     template: templates/configmap.yaml
     set:
-      image.tag: 3.12.3-custom-build
-    chart:
-      appVersion: 3.12.3
+      image.tag: "v3.12.3-core-acme-r2@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     asserts:
-      - notExists:
+      - equal:
           path: metadata.annotations["influxdata.com/upgrade-boundary-applied"]
-  - it: requires explicit acknowledgement for a version-prefixed custom upgrade target
+          value: '3.12'
+  - it: keeps a retained release tag and its digest in the image reference
+    template: templates/statefulset.yaml
     set:
-      image.tag: 3.10.5-custom-build
+      image.tag: "3.10.5-core@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     release:
       upgrade: true
-    chart:
-      appVersion: 3.12.3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/influxdb:3.10.5-core@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  - it: rejects a version-prefixed custom tag without a product version
+    set:
+      image.tag: 3.12.3-custom-build
+    asserts:
+      - failedTemplate:
+          errorMessage: 'image.tag "3.12.3-custom-build" does not identify an InfluxDB 3 Core version. Set image.productVersion to the version in the image, such as "3.12.3".'
+  - it: requires acknowledgement when a custom tag declares a 3.12 product version
+    set:
+      image.tag: 3.10.5-custom-build
+      image.productVersion: "3.12.3"
+    release:
+      upgrade: true
     asserts:
       - failedTemplate:
           errorMessage: 'Could not verify influxdata.com/upgrade-boundary-applied>=3.12 on ConfigMap "t-influxdb3-core-config". Back up the Core catalog and follow UPGRADING-3.10-TO-3.12.md, then set acknowledgeUpgrade: "3.12" for the one-time upgrade or client-side preview.'
+  - it: records the boundary for a custom image with a declared version
+    template: templates/configmap.yaml
+    set:
+      image.tag: custom-build
+      image.productVersion: "3.12.3"
+    asserts:
+      - equal:
+          path: metadata.annotations["influxdata.com/upgrade-boundary-applied"]
+          value: '3.12'
+  - it: rejects a non-string product version
+    set:
+      image.productVersion: false
+    asserts:
+      - failedTemplate:
+          errorMessage: 'image.productVersion must be a quoted string such as "3.12.3".'
+  - it: rejects a product version with a tag suffix
+    set:
+      image.productVersion: "3.12.3-core"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'image.productVersion must be empty or use X.Y.Z form such as "3.12.3".'
+  - it: rejects a product version that conflicts with the effective release tag
+    set:
+      image.tag: 3.12.3-core
+      image.productVersion: "3.10.5"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'image.productVersion "3.10.5" does not match version "3.12.3" from the effective image tag.'
   - it: rejects a numeric acknowledgement
     set:
       acknowledgeUpgrade: 3.12
